@@ -30,9 +30,11 @@ interface SettingsViewProps {
   config: StudioConfig;
   telemetry: TelemetrySnapshot | null;
   haConnected: boolean;
+  haError?: string | null;
   lastFrame: LastFrameMeta | null;
   onUpdateConfig: (updater: (prev: StudioConfig) => StudioConfig) => void;
-  onRefreshAll: () => Promise<void>;
+  onSaveConfigNow?: (updater?: (prev: StudioConfig) => StudioConfig) => Promise<boolean>;
+  onRefreshAll: (forceRefresh?: boolean) => Promise<void>;
   onRefreshDiagnostics: () => void;
   onNavigateToEntities?: () => void;
   authStatus: AuthStatusResponse | null;
@@ -43,10 +45,19 @@ interface SettingsViewProps {
 }
 
 const POLL_OPTIONS = [
+  {ms: 500, label: '0.5s (Sub-1s Live)'},
   {ms: 1000, label: '1.0s (Fast)'},
   {ms: 2500, label: '2.5s (Standard)'},
   {ms: 5000, label: '5.0s (Low CPU)'},
   {ms: 10000, label: '10.0s (Quiet)'},
+];
+
+const PUSH_INTERVAL_PRESETS = [0.25, 0.5, 0.75, 1, 2, 5];
+
+const LUMINANCE_BOOST_OPTIONS = [
+  {value: 1.0, label: 'Standard 1.0x'},
+  {value: 1.2, label: 'OEM Vivid 1.2x'},
+  {value: 1.38, label: 'Daylight Max 1.38x'},
 ];
 
 const BRIGHTNESS_PRESETS = [
@@ -70,8 +81,10 @@ export function SettingsView({
   config,
   telemetry,
   haConnected,
+  haError = null,
   lastFrame,
   onUpdateConfig,
+  onSaveConfigNow,
   onRefreshAll,
   onRefreshDiagnostics,
   onNavigateToEntities,
@@ -321,7 +334,9 @@ export function SettingsView({
             config={config}
             telemetry={telemetry}
             haConnected={haConnected}
+            haError={haError}
             onUpdateConfig={onUpdateConfig}
+            onSaveConfigNow={onSaveConfigNow}
             onRefreshAll={onRefreshAll}
             onOpenWizard={(kind) => {
               setWizardKind(kind ?? null);
@@ -419,18 +434,40 @@ export function SettingsView({
               />
               <input
                 type="number"
-                min={1}
+                min={0.2}
                 max={60}
+                step={0.1}
                 value={config.hardware.pushIntervalSec}
                 onChange={(e) =>
                   onUpdateConfig((prev) => ({
                     ...prev,
-                    hardware: {...prev.hardware, pushIntervalSec: Math.max(1, Number(e.target.value))},
+                    hardware: {...prev.hardware, pushIntervalSec: Math.max(0.2, Number(e.target.value))},
                   }))
                 }
-                className="w-20 bg-transparent text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none"
+                className="w-20 bg-transparent text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none tabular-nums"
               />
               <span className="text-[11px] text-slate-500">sec</span>
+            </div>
+            <div className="flex flex-wrap gap-1 mt-1.5">
+              {PUSH_INTERVAL_PRESETS.map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() =>
+                    onUpdateConfig((prev) => ({
+                      ...prev,
+                      hardware: {...prev.hardware, pushIntervalSec: sec},
+                    }))
+                  }
+                  className={`px-2 py-0.5 rounded text-[11px] font-mono border transition-colors whitespace-nowrap ${
+                    Math.abs(config.hardware.pushIntervalSec - sec) < 0.01
+                      ? 'bg-amber-500/20 border-amber-500/60 text-amber-700 dark:text-amber-300'
+                      : 'bg-slate-100 dark:bg-[#121824] border-slate-300 dark:border-[#263042] text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500'
+                  }`}
+                >
+                  {sec}s
+                </button>
+              ))}
             </div>
             <div className="mt-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
               {!config.hardware.autoPushEnabled
@@ -580,6 +617,45 @@ export function SettingsView({
                   {preset.label}
                 </button>
               ))}
+            </div>
+
+            <div className="pt-2 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Panel Luminance Boost (OEM Gamma Lift)
+                </label>
+                <span className="font-mono text-xs text-amber-600 dark:text-amber-300 tabular-nums">
+                  {(config.hardware.luminanceBoost ?? 1.2).toFixed(2).replace(/0$/, '')}x
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {LUMINANCE_BOOST_OPTIONS.map((opt) => {
+                  const current = config.hardware.luminanceBoost ?? 1.2;
+                  const active = Math.abs(current - opt.value) < 0.02;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() =>
+                        onUpdateConfig((prev) => ({
+                          ...prev,
+                          hardware: {...prev.hardware, luminanceBoost: opt.value},
+                        }))
+                      }
+                      className={`py-1.5 px-2 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-amber-500/20 border-amber-500/60 text-amber-700 dark:text-amber-300'
+                          : 'bg-slate-100 dark:bg-[#121824] border-slate-300 dark:border-[#263042] text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Lifts midtone brightness to match OEM Windows contrast on the Aoostar LCD panel.
+              </p>
             </div>
           </div>
 
@@ -1093,6 +1169,7 @@ export function SettingsView({
         telemetry={telemetry}
         onClose={() => setWizardOpen(false)}
         onUpdateConfig={onUpdateConfig}
+        onSaveConfigNow={onSaveConfigNow}
         onRefreshAll={onRefreshAll}
       />
     </div>

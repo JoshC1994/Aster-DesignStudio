@@ -23,7 +23,8 @@ interface AddConnectionWizardModalProps {
   telemetry: TelemetrySnapshot | null;
   onClose: () => void;
   onUpdateConfig: (updater: (prev: StudioConfig) => StudioConfig) => void;
-  onRefreshAll: () => Promise<void>;
+  onSaveConfigNow?: (updater?: (prev: StudioConfig) => StudioConfig) => Promise<boolean>;
+  onRefreshAll: (forceRefresh?: boolean) => Promise<void>;
 }
 
 interface CustomTestResult {
@@ -41,6 +42,7 @@ export function AddConnectionWizardModal({
   telemetry,
   onClose,
   onUpdateConfig,
+  onSaveConfigNow,
   onRefreshAll,
 }: AddConnectionWizardModalProps) {
   const [step, setStep] = useState<'pick' | 'configure'>(initialKind ? 'configure' : 'pick');
@@ -121,7 +123,7 @@ export function AddConnectionWizardModal({
     if (!haUrl.trim()) return;
     setSaving(true);
     try {
-      onUpdateConfig((prev) => ({
+      const updater = (prev: StudioConfig): StudioConfig => ({
         ...prev,
         integrations: {
           ...prev.integrations,
@@ -129,8 +131,13 @@ export function AddConnectionWizardModal({
           haUrl: haUrl.trim(),
           ...(haToken.trim() ? {haToken: haToken.trim(), clearHaToken: false} : {}),
         },
-      }));
-      await onRefreshAll();
+      });
+      if (onSaveConfigNow) {
+        await onSaveConfigNow(updater);
+      } else {
+        onUpdateConfig(updater);
+      }
+      await onRefreshAll(true);
       onClose();
     } finally {
       setSaving(false);
@@ -184,14 +191,19 @@ export function AddConnectionWizardModal({
         enabled: true,
         ...(customResult?.extractedValue ? {lastValue: customResult.extractedValue} : {}),
       };
-      onUpdateConfig((prev) => ({
+      const updater = (prev: StudioConfig): StudioConfig => ({
         ...prev,
         integrations: {
           ...prev.integrations,
           customConnections: [...prev.integrations.customConnections, newConn],
         },
-      }));
-      await onRefreshAll();
+      });
+      if (onSaveConfigNow) {
+        await onSaveConfigNow(updater);
+      } else {
+        onUpdateConfig(updater);
+      }
+      await onRefreshAll(true);
       onClose();
     } finally {
       setSaving(false);
@@ -336,6 +348,9 @@ export function AddConnectionWizardModal({
                   placeholder="http://192.168.1.50:8123"
                   className="w-full px-3 py-2 rounded bg-slate-50 dark:bg-[#0B0E14] border border-slate-300 dark:border-[#263042] text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
                 />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  Uses Home Assistant&apos;s built-in REST API (<code className="font-mono">/api/states</code>) — no MQTT or add-on required. Inside Docker, use your HA LAN IP (e.g. <code className="font-mono">http://192.168.1.50:8123</code>) rather than <code className="font-mono">.local</code> or <code className="font-mono">localhost</code>.
+                </p>
               </div>
 
               <div>
@@ -380,10 +395,15 @@ export function AddConnectionWizardModal({
                   <button
                     type="button"
                     onClick={() => {
-                      onUpdateConfig((prev) => ({
+                      const updater = (prev: StudioConfig): StudioConfig => ({
                         ...prev,
                         integrations: {...prev.integrations, haEnabled: false},
-                      }));
+                      });
+                      if (onSaveConfigNow) {
+                        void onSaveConfigNow(updater).then(() => onRefreshAll(true));
+                      } else {
+                        onUpdateConfig(updater);
+                      }
                       onClose();
                     }}
                     className="px-3 py-2 rounded border border-rose-300 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30"

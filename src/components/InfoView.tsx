@@ -18,13 +18,20 @@ export function InfoView({onOpenGuide, uiTheme, onChangeUiTheme}: InfoViewProps)
     <div className="max-w-[960px] mx-auto p-6 space-y-6">
       <section className="rounded-lg border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F131C] p-6 space-y-5 shadow-xs dark:shadow-none">
         <div className="pb-4 border-b border-slate-200 dark:border-[#1F2937] flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-display font-bold text-slate-900 dark:text-slate-100">
-              Aoostar Display Studio
-            </h1>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-              Open-source, local-first Docker display studio for Aoostar 960×376 USB-UART secondary NAS screens.
-            </p>
+          <div className="flex items-center gap-3.5">
+            <img
+              src="/aster-logo.png"
+              alt="Aster Design Studio"
+              className="w-12 h-12 rounded-xl object-cover border border-slate-300 dark:border-[#263042] shrink-0"
+            />
+            <div>
+              <h1 className="text-xl font-display font-bold text-slate-900 dark:text-slate-100">
+                Aster Design Studio
+              </h1>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                Open-source, local-first Docker display studio for Aoostar 960×376 USB-UART secondary NAS screens.
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-mono text-amber-600 dark:text-amber-400 tabular-nums">
@@ -143,9 +150,10 @@ export function InfoView({onOpenGuide, uiTheme, onChangeUiTheme}: InfoViewProps)
                 rel="noreferrer"
                 className="font-semibold text-amber-600 dark:text-amber-400 hover:underline"
               >
-                zehnm / aoostar-rs
+                zehnm / aoostar-rs (asterctl)
               </a>{' '}
-              — Huge shoutout to <span className="font-semibold text-slate-900 dark:text-slate-100">zehnm</span> for reverse-engineering and documenting the Aoostar WTR MAX &amp; GEM12+ PRO secondary USB-UART display protocol (<code className="font-mono">VID 0x0416</code>, <code className="font-mono">PID 0x90A1</code>, 960×376 RGB565 LE framing).
+              — Huge shoutout to <span className="font-semibold text-slate-900 dark:text-slate-100">zehnm</span> for reverse-engineering and documenting the Aoostar WTR MAX &amp; GEM12+ PRO secondary USB-UART display protocol (<code className="font-mono">VID 0x0416</code>, <code className="font-mono">PID 0x90A1</code>, 960×376 RGB565 LE framing).{' '}
+              <strong className="text-slate-800 dark:text-slate-200">Aster Design Studio</strong> takes its name from <code className="font-mono">asterctl</code> in <span className="font-semibold text-slate-900 dark:text-slate-100">zehnm</span>&apos;s build — where <em>Aster</em> (Greek for <em>star</em>) echoes <em>AOOSTAR</em>.
             </li>
             <li>
               <span className="font-semibold text-slate-900 dark:text-slate-100">ApexCharts</span> — Interactive charting engine powering real-time graphs, gauges, and custom screen visualizations.

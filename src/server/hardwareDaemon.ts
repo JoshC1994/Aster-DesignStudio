@@ -20,12 +20,13 @@ import {
   setLastFrameMeta,
   stopAsterctlProcess,
 } from './hardware.ts';
-import {renderScreenToRgbaBuffer} from './frameRenderer.ts';
+import {renderScreenToRgbaBuffer, screenHasAnimatedGif} from './frameRenderer.ts';
 import {
   buildExposedEntities,
   getCachedOrRefreshIntegrations,
   resolveTelemetry,
 } from './telemetry.ts';
+import type {ExposedEntity, HomeAssistantEntity, TelemetrySnapshot} from '../types.ts';
 
 let timerHandle: NodeJS.Timeout | null = null;
 let lastRotationSwitchMs = Date.now();
@@ -35,7 +36,20 @@ let consecutiveErrors = 0;
 let prevSleepBlank = false;
 let prevArrayStopped = false;
 let prevEffectiveBrightness: number | null = null;
+let prevLuminanceBoost: number | null = null;
 let shuttingDown = false;
+
+let cachedDaemonTelemetry: {
+  fetchedAtMs: number;
+  sourceKey: string;
+  snapshot: TelemetrySnapshot;
+  exposedEntities: ExposedEntity[];
+  haEntities: HomeAssistantEntity[];
+} | null = null;
+
+export function invalidateDaemonTelemetryCache() {
+  cachedDaemonTelemetry = null;
+}
 
 const BACKOFF_STEPS_MS = [1000, 2000, 4000, 8000, 15000, 30000];
 
@@ -162,21 +176,48 @@ export async function runHardwareDaemonTick(
     : cfg.hardware.brightness;
   const blankSleep = sleeping && (cfg.hardware.sleepMode ?? 'off') === 'off';
 
-  const integ = await getCachedOrRefreshIntegrations(cfg);
+  const pollTtlMs = Math.max(900, cfg.hardware.pollIntervalMs ?? 2500);
   const {sourceMode, agentEnabled, agentUrl, agentToken} = cfg.integrations;
-  const snapshot = await resolveTelemetry(
-    sourceMode,
-    agentEnabled,
-    agentUrl,
-    agentToken,
-    integ.haConnected
-  );
-  const exposedEntities = buildExposedEntities(
-    snapshot,
-    integ.haEntities,
-    integ.customConnections,
-    cfg.entityOverrides
-  );
+  const sourceKey = `${sourceMode}|${agentEnabled}|${agentUrl}`;
+  const telemetryCache = cachedDaemonTelemetry;
+  const needsTelemetryRefresh =
+    !telemetryCache ||
+    telemetryCache.sourceKey !== sourceKey ||
+    nowMs - telemetryCache.fetchedAtMs >= pollTtlMs ||
+    Boolean(options?.forceFullRefresh);
+
+  let snapshot: TelemetrySnapshot;
+  let exposedEntities: ExposedEntity[];
+  let haEntities: HomeAssistantEntity[];
+
+  if (needsTelemetryRefresh) {
+    const integ = await getCachedOrRefreshIntegrations(cfg, Math.max(2500, pollTtlMs));
+    snapshot = await resolveTelemetry(
+      sourceMode,
+      agentEnabled,
+      agentUrl,
+      agentToken,
+      integ.haConnected
+    );
+    exposedEntities = buildExposedEntities(
+      snapshot,
+      integ.haEntities,
+      integ.customConnections,
+      cfg.entityOverrides
+    );
+    haEntities = integ.haEntities;
+    cachedDaemonTelemetry = {
+      fetchedAtMs: Date.now(),
+      sourceKey,
+      snapshot,
+      exposedEntities,
+      haEntities,
+    };
+  } else {
+    snapshot = telemetryCache.snapshot;
+    exposedEntities = telemetryCache.exposedEntities;
+    haEntities = telemetryCache.haEntities;
+  }
 
   // Edge-triggered sleep window blanking (send DISPLAY_OFF once on entering sleep, DISPLAY_ON on waking)
   if (!overrideRgbaBase64 && !options?.skipPowerSleepEdge) {
@@ -252,8 +293,10 @@ export async function runHardwareDaemonTick(
     }
   }
 
+  const luminanceBoost = cfg.hardware.luminanceBoost ?? 1.2;
   const brightnessChanged =
-    prevEffectiveBrightness !== null && prevEffectiveBrightness !== effectiveBrightness;
+    (prevEffectiveBrightness !== null && prevEffectiveBrightness !== effectiveBrightness) ||
+    (prevLuminanceBoost !== null && Math.abs(prevLuminanceBoost - luminanceBoost) > 0.01);
   if (brightnessChanged) {
     resetFrameDiffCache();
   }
@@ -263,13 +306,14 @@ export async function runHardwareDaemonTick(
     : renderScreenToRgbaBuffer({
         screen: activeScreen,
         telemetry: snapshot,
-        haEntities: integ.haEntities,
+        haEntities,
         exposedEntities,
         dockerIcons: cfg.dockerIcons,
         rotation: cfg.hardware.rotation,
         brightnessPercent: effectiveBrightness,
+        luminanceBoost,
         blank: false,
-        now: options?.now,
+        now: options?.now ?? new Date(nowMs),
       });
 
   const meta = await pushHardwareFrame({
@@ -278,11 +322,12 @@ export async function runHardwareDaemonTick(
     screenName: activeScreen.name,
     devicePath: cfg.hardware.devicePath,
     brightnessPercent: overrideRgbaBase64 ? effectiveBrightness : 100, // already scaled when server-rendered
-    brightnessKey: effectiveBrightness,
+    brightnessKey: effectiveBrightness * 100 + Math.round(luminanceBoost * 10),
     forceFullRefresh: Boolean(options?.forceFullRefresh || screenChanged || brightnessChanged),
     powerOff: false,
   });
   prevEffectiveBrightness = effectiveBrightness;
+  prevLuminanceBoost = luminanceBoost;
 
   const nextDaemonState: DaemonLifecycleState =
     sessionPushArmed && cfg.hardware.autoPushEnabled !== false ? 'active' : 'idle';
@@ -352,16 +397,37 @@ export function startHardwareDaemon(
     runtimeState.daemonState = 'idle';
   }
 
+  let nextTargetMs = Date.now();
+
+  const resolveEffectiveIntervalMs = (cfg: StudioConfig): number => {
+    const rawSec = Number(cfg.hardware.pushIntervalSec);
+    const configuredMs = Math.max(200, Math.round((Number.isFinite(rawSec) && rawSec > 0 ? rawSec : 0.5) * 1000));
+    const playlist = cfg.screens.filter((s) => s.enabled);
+    const active = playlist[Math.max(0, Math.min(playlist.length - 1, runtimeState.activeIndex))];
+    if (active && screenHasAnimatedGif(active, cfg.dockerIcons)) {
+      return Math.min(configuredMs, 250);
+    }
+    return configuredMs;
+  };
+
   const scheduleNext = () => {
     if (shuttingDown) return;
-    const baseMs = Math.max(1000, (getConfig().hardware.pushIntervalSec || 2) * 1000);
-    const delayMs =
+    const cfgNow = getConfig();
+    const baseMs = resolveEffectiveIntervalMs(cfgNow);
+    const targetIntervalMs =
       consecutiveErrors > 0
         ? Math.max(
             baseMs,
             BACKOFF_STEPS_MS[Math.min(BACKOFF_STEPS_MS.length - 1, consecutiveErrors - 1)]
           )
         : baseMs;
+
+    const now = Date.now();
+    nextTargetMs += targetIntervalMs;
+    if (nextTargetMs < now - targetIntervalMs) {
+      nextTargetMs = now + targetIntervalMs;
+    }
+    const delayMs = Math.max(20, nextTargetMs - now);
 
     timerHandle = setTimeout(async () => {
       if (shuttingDown) return;

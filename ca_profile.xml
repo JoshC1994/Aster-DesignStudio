@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <CommunityApplications>
-  <Profile>JoshC1994 maintains local-first Unraid hardware utilities and display tools, including Aoostar Display Studio — an open-source 960x376 USB-UART secondary LCD studio and real-time Unraid telemetry engine designed to replace proprietary OEM Windows software with zero cloud dependencies.</Profile>
-  <Icon>https://raw.githubusercontent.com/JoshC1994/AOOSTAR_SCREEN_CONTROL/main/icon.svg</Icon>
+  <Profile>JoshC1994 maintains local-first Unraid hardware utilities and display tools, including Aster Design Studio (named after zehnm&apos;s asterctl — Aster, Greek for star) — an open-source 960x376 USB-UART secondary LCD studio and real-time Unraid telemetry engine designed to replace proprietary OEM Windows software with zero cloud dependencies.</Profile>
+  <Icon>https://raw.githubusercontent.com/JoshC1994/AOOSTAR_SCREEN_CONTROL/main/icon.png</Icon>
   <WebPage>https://github.com/JoshC1994/AOOSTAR_SCREEN_CONTROL</WebPage>
   <Forum>https://forums.unraid.net/</Forum>
 </CommunityApplications>

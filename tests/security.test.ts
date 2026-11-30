@@ -101,7 +101,7 @@ test('security suite: auth, host header, CSRF origin, secret masking, 0600 file 
     const infoRes = await httpRequest({port, method: 'GET', path: '/api/info'});
     assert.equal(infoRes.status, 200);
     const infoJson = JSON.parse(infoRes.body) as {name: string; version: string};
-    assert.equal(infoJson.name, 'Aoostar Display Studio');
+    assert.equal(infoJson.name, 'Aster Design Studio');
 
     // 2. Protected route rejects unauthenticated calls with 401
     const unauthRes = await httpRequest({port, method: 'GET', path: '/api/config'});

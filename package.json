@@ -24,11 +24,13 @@
   "dependencies": {
     "@resvg/resvg-js": "^2.6.2",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/omggif": "^1.0.5",
     "@vitejs/plugin-react": "^6.1.1",
     "apexcharts": "^8.9.1",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "omggif": "^1.0.10",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0",

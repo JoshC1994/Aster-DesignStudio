@@ -338,6 +338,7 @@ export interface HardwareSettings {
   devicePath: string;
   baudRate: number;
   brightness: number;
+  luminanceBoost?: number;
   rotation: 0 | 90 | 180 | 270;
   autoPushEnabled: boolean;
   pushIntervalSec: number;

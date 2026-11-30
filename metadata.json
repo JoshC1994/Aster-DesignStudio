@@ -1,6 +1,6 @@
 {
-  "name": "Aoostar Display Studio",
-  "description": "Local Unraid server telemetry monitor and 960x376 USB LCD screen designer for Aoostar NAS hardware, with Home Assistant integration and Unraid Community Apps Docker deployment.",
+  "name": "Aster Design Studio",
+  "description": "Aster Design Studio — Local Unraid server telemetry monitor and 960x376 USB LCD screen designer for Aoostar NAS hardware, with Home Assistant integration and Unraid Community Apps Docker deployment.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

@@ -7,8 +7,10 @@ interface ConnectionsViewProps {
   config: StudioConfig;
   telemetry: TelemetrySnapshot | null;
   haConnected: boolean;
+  haError?: string | null;
   onUpdateConfig: (updater: (prev: StudioConfig) => StudioConfig) => void;
-  onRefreshAll: () => Promise<void>;
+  onSaveConfigNow?: (updater?: (prev: StudioConfig) => StudioConfig) => Promise<boolean>;
+  onRefreshAll: (forceRefresh?: boolean) => Promise<void>;
   embedded?: boolean;
   onOpenWizard?: (kind?: 'home_assistant' | 'custom_http' | 'host_sensors') => void;
 }
@@ -17,7 +19,9 @@ export function ConnectionsView({
   config,
   telemetry,
   haConnected,
+  haError = null,
   onUpdateConfig,
+  onSaveConfigNow,
   onRefreshAll,
   embedded = false,
   onOpenWizard,
@@ -48,11 +52,23 @@ export function ConnectionsView({
         message: data.message || data.error || `HTTP ${data.status ?? res.status}`,
       });
       if (data.ok) {
-        onUpdateConfig((prev) => ({
+        const updater = (prev: StudioConfig): StudioConfig => ({
           ...prev,
-          integrations: {...prev.integrations, haEnabled: true},
-        }));
-        await onRefreshAll();
+          integrations: {
+            ...prev.integrations,
+            haEnabled: true,
+            haUrl: config.integrations.haUrl.trim(),
+            ...(config.integrations.haToken.trim()
+              ? {haToken: config.integrations.haToken.trim(), clearHaToken: false}
+              : {}),
+          },
+        });
+        if (onSaveConfigNow) {
+          await onSaveConfigNow(updater);
+        } else {
+          onUpdateConfig(updater);
+        }
+        await onRefreshAll(true);
       }
     } catch {
       setHaStatus({ok: false, message: 'Could not reach Home Assistant.'});
@@ -133,7 +149,7 @@ export function ConnectionsView({
               </button>
             )}
             <button
-              onClick={() => void onRefreshAll()}
+              onClick={() => void onRefreshAll(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-300 dark:border-[#263042] bg-slate-100 dark:bg-[#141A26] text-xs text-slate-800 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1C2436]"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -314,8 +330,15 @@ export function ConnectionsView({
                     : 'text-amber-700 dark:text-amber-400'
                 }`}
               >
-                {haStatus.ok ? <CheckCircle2 className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
+                {haStatus.ok ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <ShieldAlert className="w-3.5 h-3.5 shrink-0" />}
                 <span>{haStatus.message}</span>
+              </div>
+            )}
+
+            {!haStatus && config.integrations.haEnabled && !haConnected && haError && (
+              <div className="text-xs flex items-start gap-1.5 text-amber-700 dark:text-amber-400">
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{haError}</span>
               </div>
             )}
           </div>

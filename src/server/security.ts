@@ -1060,9 +1060,10 @@ export const ConfigPatchSchema = z.object({
       devicePath: z.string().max(260).optional(),
       baudRate: z.number().int().min(9600).max(4_000_000).optional(),
       brightness: z.number().min(1).max(100).optional(),
+      luminanceBoost: z.number().min(1).max(1.6).optional(),
       rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
       autoPushEnabled: z.boolean().optional(),
-      pushIntervalSec: z.number().min(1).max(3600).optional(),
+      pushIntervalSec: z.number().min(0.2).max(3600).optional(),
       pollIntervalMs: z.number().min(500).max(60_000).optional(),
       sleepScheduleEnabled: z.boolean().optional(),
       sleepStart: z.string().regex(/^\d{2}:\d{2}$/).optional(),
@@ -1176,6 +1177,7 @@ export const DeployRequestSchema = z.object({
   screens: z.array(LcdScreenSchema).min(1).max(32).optional(),
   rgbaBase64: z.string().max(4 * 1024 * 1024).optional(),
   activeScreenId: z.string().max(120).optional(),
+  replaceAllScreens: z.boolean().optional(),
 });
 
 export const PushFrameRequestSchema = z.object({

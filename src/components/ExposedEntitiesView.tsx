@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Server,
+  ShieldAlert,
   Trash2,
   TrendingUp,
 } from 'lucide-react';
@@ -21,9 +22,11 @@ interface ExposedEntitiesViewProps {
   config: StudioConfig;
   telemetry: TelemetrySnapshot | null;
   haConnected: boolean;
+  haError?: string | null;
   exposedEntities: ExposedEntity[];
   onUpdateConfig: (updater: (prev: StudioConfig) => StudioConfig) => void;
-  onRefreshAll: () => Promise<void>;
+  onSaveConfigNow?: (updater?: (prev: StudioConfig) => StudioConfig) => Promise<boolean>;
+  onRefreshAll: (forceRefresh?: boolean) => Promise<void>;
   onNavigateToScreens: (options?: {edit?: boolean}) => void;
   onOpenSettingsConnections?: () => void;
 }
@@ -32,8 +35,10 @@ export function ExposedEntitiesView({
   config,
   telemetry,
   haConnected,
+  haError = null,
   exposedEntities,
   onUpdateConfig,
+  onSaveConfigNow,
   onRefreshAll,
   onNavigateToScreens,
   onOpenSettingsConnections,
@@ -238,10 +243,18 @@ export function ExposedEntitiesView({
               className={`text-[11px] font-mono shrink-0 ${
                 haConnected
                   ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-slate-500 dark:text-slate-400'
+                  : config.integrations.haEnabled && haError
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              {haConnected ? `${haCount} entities` : config.integrations.haEnabled ? 'Pending' : 'Setup'}
+              {haConnected
+                ? `${haCount} entities`
+                : config.integrations.haEnabled
+                  ? haError
+                    ? 'Issue'
+                    : 'Pending'
+                  : 'Setup'}
             </span>
           </button>
 
@@ -294,6 +307,25 @@ export function ExposedEntitiesView({
                 </button>
               </div>
             ))}
+          </div>
+        )}
+        {/* Home Assistant connection issue notice */}
+        {config.integrations.haEnabled && !haConnected && haError && (
+          <div className="rounded-md border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
+            <div className="flex items-start gap-2 min-w-0">
+              <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-semibold">Home Assistant Sync Issue: </span>
+                <span>{haError}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => openWizard('home_assistant')}
+              className="px-2.5 py-1 rounded bg-amber-500 text-slate-950 hover:bg-amber-400 font-semibold whitespace-nowrap shrink-0"
+            >
+              Edit HA Connection
+            </button>
           </div>
         )}
       </section>
@@ -521,7 +553,9 @@ export function ExposedEntitiesView({
                 <tr>
                   <td colSpan={7} className="py-8 px-4 text-center text-slate-500">
                     {sourceFilter === 'home_assistant' && !search
-                      ? 'No Home Assistant entities exposed yet. Click "+ Add Connection" above to link Home Assistant.'
+                      ? config.integrations.haEnabled && !haConnected && haError
+                        ? `Home Assistant sync failed: ${haError}`
+                        : 'No Home Assistant entities exposed yet. Click "+ Add Connection" above to link Home Assistant.'
                       : 'No exposed entities match your search.'}
                   </td>
                 </tr>
@@ -538,6 +572,7 @@ export function ExposedEntitiesView({
         telemetry={telemetry}
         onClose={() => setWizardOpen(false)}
         onUpdateConfig={onUpdateConfig}
+        onSaveConfigNow={onSaveConfigNow}
         onRefreshAll={onRefreshAll}
       />
     </div>

@@ -39,6 +39,7 @@ const NAV_TABS: Array<{id: ActiveTab; label: string}> = [
 interface TelemetryApiResponse {
   snapshot: TelemetrySnapshot;
   haConnected: boolean;
+  haError?: string | null;
   haEntities: HomeAssistantEntity[];
   exposedEntities: ExposedEntity[];
 }
@@ -114,6 +115,7 @@ export default function App() {
   const [haEntities, setHaEntities] = useState<HomeAssistantEntity[]>([]);
   const [exposedEntities, setExposedEntities] = useState<ExposedEntity[]>([]);
   const [haConnected, setHaConnected] = useState(false);
+  const [haError, setHaError] = useState<string | null>(null);
   const [lastFrame, setLastFrame] = useState<LastFrameMeta | null>(null);
   const [pushing, setPushing] = useState(false);
   const [pushFeedback, setPushFeedback] = useState<{ok: boolean; text: string} | null>(null);
@@ -216,6 +218,7 @@ export default function App() {
   }, []);
 
   const saveTimeoutRef = useRef<number | null>(null);
+  const latestConfigRef = useRef<StudioConfig>(DEFAULT_CONFIG);
 
   const loadConfig = useCallback(async () => {
     try {
@@ -229,6 +232,7 @@ export default function App() {
       const raw = await r.json();
       const normalized = normalizeClientConfig(raw);
       if (normalized) {
+        latestConfigRef.current = normalized;
         setConfig(normalized);
       }
     } catch {
@@ -252,9 +256,9 @@ export default function App() {
     };
   }, [refreshAuthStatus, loadConfig]);
 
-  const refreshTelemetry = useCallback(async () => {
+  const refreshTelemetry = useCallback(async (forceRefresh = false) => {
     try {
-      const res = await apiFetch('/api/telemetry');
+      const res = await apiFetch(forceRefresh ? '/api/telemetry?refresh=1' : '/api/telemetry');
       if (res.status === 401) {
         return;
       }
@@ -264,6 +268,9 @@ export default function App() {
           setTelemetry(data.snapshot);
         }
         if (typeof data?.haConnected === 'boolean') setHaConnected(data.haConnected);
+        if (data && 'haError' in data) {
+          setHaError(typeof data.haError === 'string' && data.haError.trim() ? data.haError : null);
+        }
         if (Array.isArray(data?.haEntities)) setHaEntities(data.haEntities);
         if (Array.isArray(data?.exposedEntities)) setExposedEntities(data.exposedEntities);
       }
@@ -277,7 +284,7 @@ export default function App() {
   useEffect(() => {
     if (!configLoaded || !isAuthenticated) return;
     void refreshTelemetry();
-    const intervalMs = Math.max(1000, config.hardware?.pollIntervalMs ?? 2500);
+    const intervalMs = Math.max(500, config.hardware?.pollIntervalMs ?? 1000);
     const id = window.setInterval(() => {
       void refreshTelemetry();
     }, intervalMs);
@@ -322,51 +329,85 @@ export default function App() {
     void refreshAuthStatus();
   };
 
-  const handleUpdateConfig = useCallback((updater: (prev: StudioConfig) => StudioConfig) => {
-    setConfig((prev) => {
-      const next = updater(prev);
-      if (saveTimeoutRef.current) window.clearTimeout(saveTimeoutRef.current);
-      saveTimeoutRef.current = window.setTimeout(() => {
-        const {hardwareDeploy: _omitHardwareDeploy, ...configPayload} = next;
-        void apiFetch('/api/config', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify(configPayload),
-        })
-          .then(async (res) => {
-            if (!res.ok) {
-              const errBody = (await res.json().catch(() => null)) as {error?: string; issues?: string[]} | null;
-              const detail = errBody?.issues?.[0] || errBody?.error || `Settings save failed (HTTP ${res.status})`;
-              setPushFeedback({ok: false, text: detail});
-              window.setTimeout(() => setPushFeedback(null), 5000);
-              return;
-            }
-            const updated = normalizeClientConfig(await res.json().catch(() => null));
-            if (updated) {
-              setConfig((curr) => ({
-                ...curr,
-                hardwareDeploy: updated.hardwareDeploy,
-                integrations: {
-                  ...curr.integrations,
-                  agentTokenSet: updated.integrations.agentTokenSet,
-                  haTokenSet: updated.integrations.haTokenSet,
-                  customConnections: updated.integrations.customConnections,
-                },
-              }));
-            }
-          })
-          .catch(() => {
-            setPushFeedback({ok: false, text: 'Settings save request failed'});
-            window.setTimeout(() => setPushFeedback(null), 5000);
-          });
-      }, 250);
-      return next;
-    });
+  const persistConfigPayload = useCallback(async (next: StudioConfig): Promise<boolean> => {
+    try {
+      const {hardwareDeploy: _omitHardwareDeploy, ...configPayload} = next;
+      const res = await apiFetch('/api/config', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(configPayload),
+      });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => null)) as {error?: string; issues?: string[]} | null;
+        const detail = errBody?.issues?.[0] || errBody?.error || `Settings save failed (HTTP ${res.status})`;
+        setPushFeedback({ok: false, text: detail});
+        window.setTimeout(() => setPushFeedback(null), 5000);
+        return false;
+      }
+      const updated = normalizeClientConfig(await res.json().catch(() => null));
+      if (updated) {
+        setConfig((curr) => {
+          const merged: StudioConfig = {
+            ...curr,
+            hardwareDeploy: updated.hardwareDeploy,
+            integrations: {
+              ...curr.integrations,
+              agentTokenSet: updated.integrations.agentTokenSet,
+              haTokenSet: updated.integrations.haTokenSet,
+              customConnections: updated.integrations.customConnections,
+            },
+          };
+          latestConfigRef.current = merged;
+          return merged;
+        });
+      }
+      return true;
+    } catch {
+      setPushFeedback({ok: false, text: 'Settings save request failed'});
+      window.setTimeout(() => setPushFeedback(null), 5000);
+      return false;
+    }
   }, []);
+
+  const handleSaveConfigNow = useCallback(
+    async (updater?: (prev: StudioConfig) => StudioConfig): Promise<boolean> => {
+      if (saveTimeoutRef.current) {
+        window.clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = null;
+      }
+      const base = latestConfigRef.current;
+      const next = updater ? updater(base) : base;
+      latestConfigRef.current = next;
+      setConfig(next);
+      return await persistConfigPayload(next);
+    },
+    [persistConfigPayload]
+  );
+
+  const handleUpdateConfig = useCallback(
+    (updater: (prev: StudioConfig) => StudioConfig) => {
+      setConfig((prev) => {
+        const next = updater(prev);
+        latestConfigRef.current = next;
+        if (saveTimeoutRef.current) window.clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = window.setTimeout(() => {
+          saveTimeoutRef.current = null;
+          void persistConfigPayload(next);
+        }, 250);
+        return next;
+      });
+    },
+    [persistConfigPayload]
+  );
 
   const handlePushScreen = useCallback(
     async (targetScreen?: LcdScreen, overrideScreens?: LcdScreen[]) => {
-      const sourceScreens = overrideScreens ?? config.screens;
+      if (saveTimeoutRef.current) {
+        window.clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = null;
+      }
+      const latest = latestConfigRef.current;
+      const sourceScreens = overrideScreens ?? latest.screens;
       const enabledScreens = sourceScreens.filter((s) => s.enabled);
       if (enabledScreens.length === 0 && !targetScreen) {
         setPushFeedback({ok: false, text: 'All screens are paused — activate a screen first'});
@@ -376,11 +417,9 @@ export default function App() {
 
       const scr =
         targetScreen ??
-        enabledScreens.find((s) => s.id === config.activeScreenId) ??
+        enabledScreens.find((s) => s.id === latest.activeScreenId) ??
         enabledScreens[0];
       if (!scr) return;
-
-      const deployList = enabledScreens.length > 0 ? enabledScreens : [scr];
 
       setPushing(true);
       try {
@@ -388,8 +427,9 @@ export default function App() {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
-            screens: deployList,
+            screens: sourceScreens,
             activeScreenId: scr.id,
+            replaceAllScreens: true,
           }),
         });
         if (res.ok) {
@@ -399,11 +439,16 @@ export default function App() {
             hardwareDeploy: HardwareDeployState;
           };
           setLastFrame(data.meta);
-          setConfig((prev) => ({
-            ...prev,
-            hardware: data.hardware ? {...prev.hardware, ...data.hardware} : prev.hardware,
-            hardwareDeploy: data.hardwareDeploy,
-          }));
+          setConfig((prev) => {
+            const nextState: StudioConfig = {
+              ...prev,
+              screens: sourceScreens,
+              hardware: data.hardware ? {...prev.hardware, ...data.hardware} : prev.hardware,
+              hardwareDeploy: data.hardwareDeploy,
+            };
+            latestConfigRef.current = nextState;
+            return nextState;
+          });
           if (data.meta.lastError) {
             setPushFeedback({
               ok: false,
@@ -440,7 +485,7 @@ export default function App() {
         setPushing(false);
       }
     },
-    [config.screens, config.activeScreenId]
+    []
   );
 
   const getUnsavedScreens = useCallback(() => {
@@ -558,9 +603,14 @@ export default function App() {
       <header className="h-[57px] border-b border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F131C] px-6 flex items-center justify-between gap-6 shrink-0">
         <button
           onClick={() => handleSelectTab('screens')}
-          className="text-base font-display font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 text-left"
+          className="inline-flex items-center gap-2.5 text-base font-display font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 text-left"
         >
-          Aoostar Display Studio
+          <img
+            src="/aster-logo.png"
+            alt="Aster Design Studio"
+            className="w-7 h-7 rounded-md object-cover border border-slate-300 dark:border-[#263042]"
+          />
+          <span>Aster Design Studio</span>
         </button>
 
         <nav className="hidden md:flex items-center gap-5 text-[13px] font-medium">
@@ -682,8 +732,10 @@ export default function App() {
             config={config}
             telemetry={telemetry}
             haConnected={haConnected}
+            haError={haError}
             exposedEntities={exposedEntities}
             onUpdateConfig={handleUpdateConfig}
+            onSaveConfigNow={handleSaveConfigNow}
             onRefreshAll={refreshTelemetry}
             onNavigateToScreens={(opts) => {
               if (opts?.edit) setScreenEditTrigger((c) => c + 1);
@@ -698,8 +750,10 @@ export default function App() {
             config={config}
             telemetry={telemetry}
             haConnected={haConnected}
+            haError={haError}
             lastFrame={lastFrame}
             onUpdateConfig={handleUpdateConfig}
+            onSaveConfigNow={handleSaveConfigNow}
             onRefreshAll={refreshTelemetry}
             onRefreshDiagnostics={refreshDiagnosticsFrame}
             onNavigateToEntities={() => handleSelectTab('entities')}

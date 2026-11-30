@@ -87,6 +87,8 @@ import {
   fetchHomeAssistantEntities,
   getByJsonPath,
   getCachedOrRefreshIntegrations,
+  invalidateIntegrationsCache,
+  normalizeHomeAssistantBaseUrl,
   refreshIntegrationsCache,
   resolveTelemetry,
   startIntegrationPoller,
@@ -436,7 +438,7 @@ export function createStudioApp(options?: {
   });
 
   app.get('/api/info', (_req, res) => {
-    res.json({name: 'Aoostar Display Studio', version: APP_VERSION});
+    res.json({name: 'Aster Design Studio', version: APP_VERSION});
   });
 
   app.get('/api/config', (_req, res) => {
@@ -456,6 +458,7 @@ export function createStudioApp(options?: {
     const body = parsed.data as Parameters<typeof mergeIncomingConfig>[1];
     const prevHw = currentConfig.hardware;
     const prevDeployedScreenId = currentConfig.hardwareDeploy.currentScreenId;
+    const prevEnabledIds = currentConfig.screens.filter((s) => s.enabled).map((s) => s.id).join(',');
     currentConfig = mergeIncomingConfig(currentConfig, body);
 
     if (body.hardware && typeof body.hardware.serialWritesEnabled === 'boolean') {
@@ -468,6 +471,7 @@ export function createStudioApp(options?: {
     const hwVisualChanged = Boolean(
       body.hardware &&
         (currentConfig.hardware.brightness !== prevHw.brightness ||
+          (currentConfig.hardware.luminanceBoost ?? 1.2) !== (prevHw.luminanceBoost ?? 1.2) ||
           currentConfig.hardware.rotation !== prevHw.rotation ||
           currentConfig.hardware.devicePath !== prevHw.devicePath ||
           currentConfig.hardware.sleepScheduleEnabled !== prevHw.sleepScheduleEnabled ||
@@ -481,6 +485,9 @@ export function createStudioApp(options?: {
     }
 
     const enabledPlaylist = currentConfig.screens.filter((s) => s.enabled);
+    const nextEnabledIds = enabledPlaylist.map((s) => s.id).join(',');
+    const playlistChanged = Array.isArray(body.screens) && prevEnabledIds !== nextEnabledIds;
+
     if (Array.isArray(body.screens)) {
       const nextIndex = Math.max(
         0,
@@ -495,7 +502,11 @@ export function createStudioApp(options?: {
         currentScreenId: enabledPlaylist[nextIndex]?.id ?? null,
         currentScreenName: enabledPlaylist[nextIndex]?.name ?? null,
         screens: structuredClone(enabledPlaylist),
+        ...(enabledPlaylist.length === 0 ? {deployed: false, daemonState: 'idle'} : {}),
       };
+      if (enabledPlaylist.length === 0) {
+        armSessionPush(false);
+      }
     }
 
     let triggerDaemonTick = false;
@@ -509,8 +520,8 @@ export function createStudioApp(options?: {
       prevHw.autoPushEnabled;
 
     if (autoPushTurnedOn) {
-      if (isSerialWritesActive() && !isEmergencyStopped()) {
-        const targetScreens = enabledPlaylist.length > 0 ? enabledPlaylist : currentConfig.screens;
+      if (isSerialWritesActive() && !isEmergencyStopped() && enabledPlaylist.length > 0) {
+        const targetScreens = enabledPlaylist;
         const startIdx = Math.max(
           0,
           Math.min(
@@ -542,17 +553,26 @@ export function createStudioApp(options?: {
         daemonState: 'idle',
       };
     } else if (
-      Array.isArray(body.screens) &&
-      prevDeployedScreenId &&
-      !enabledPlaylist.some((s) => s.id === prevDeployedScreenId) &&
+      enabledPlaylist.length > 0 &&
+      (playlistChanged ||
+        (Array.isArray(body.screens) &&
+          prevDeployedScreenId &&
+          !enabledPlaylist.some((s) => s.id === prevDeployedScreenId))) &&
       isSessionPushArmed() &&
       isSerialWritesActive() &&
-      !isEmergencyStopped()
+      !isEmergencyStopped() &&
+      currentConfig.hardware.autoPushEnabled
     ) {
-      resetDaemonRotation(0);
+      const nextIdx =
+        prevDeployedScreenId && enabledPlaylist.some((s) => s.id === prevDeployedScreenId)
+          ? enabledPlaylist.findIndex((s) => s.id === prevDeployedScreenId)
+          : 0;
+      resetDaemonRotation(Math.max(0, nextIdx));
+      resetFrameDiffCache();
       triggerDaemonTick = true;
     } else if (
       hwVisualChanged &&
+      enabledPlaylist.length > 0 &&
       isSessionPushArmed() &&
       isSerialWritesActive() &&
       !isEmergencyStopped() &&
@@ -562,6 +582,7 @@ export function createStudioApp(options?: {
     }
 
     if (body.integrations) {
+      invalidateIntegrationsCache();
       void refreshIntegrationsCache(currentConfig).catch(() => {});
     }
 
@@ -905,9 +926,12 @@ export function createStudioApp(options?: {
   // Telemetry & SSRF-Protected Integration Tests
   // ==========================================
 
-  app.get('/api/telemetry', async (_req, res) => {
+  app.get('/api/telemetry', async (req, res) => {
     const {sourceMode, agentEnabled, agentUrl, agentToken} = currentConfig.integrations;
-    const integ = await getCachedOrRefreshIntegrations(currentConfig);
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const integ = forceRefresh
+      ? await refreshIntegrationsCache(currentConfig)
+      : await getCachedOrRefreshIntegrations(currentConfig);
 
     const snapshot = await resolveTelemetry(
       sourceMode,
@@ -933,6 +957,7 @@ export function createStudioApp(options?: {
     res.json({
       snapshot,
       haConnected: integ.haConnected,
+      haError: integ.haError,
       haEntities: integ.haEntities,
       exposedEntities,
       customConnections: maskedCustom,
@@ -985,24 +1010,49 @@ export function createStudioApp(options?: {
       return;
     }
 
-    const tokenToUse = parsed.data.haToken?.trim() || currentConfig.integrations.haToken;
+    const tokenToUse = (parsed.data.haToken?.trim() || currentConfig.integrations.haToken || '').trim();
     if (!tokenToUse) {
       res.status(400).json({ok: false, message: 'Home Assistant Long-Lived Token is required.'});
       return;
     }
 
-    const targetUrl = `${parsed.data.haUrl.replace(/\/+$/, '')}/api/`;
+    const baseUrl = normalizeHomeAssistantBaseUrl(parsed.data.haUrl);
     try {
-      const r = await safeOutboundFetch(targetUrl, {
+      const apiCheck = await safeOutboundFetch(`${baseUrl}/api/`, {
         headers: {Authorization: `Bearer ${tokenToUse}`, Accept: 'application/json'},
-        timeoutMs: 2500,
+        timeoutMs: 4000,
         maxBytes: DEFAULT_UPSTREAM_MAX_BYTES,
       });
-      if (!r.ok) {
-        res.json({ok: false, status: r.status, message: `Home Assistant responded with HTTP ${r.status}`});
+      if (!apiCheck.ok) {
+        const hint =
+          apiCheck.status === 401
+            ? 'Home Assistant rejected the Long-Lived Access Token (HTTP 401).'
+            : apiCheck.status === 403
+              ? 'Home Assistant denied access (HTTP 403). Check ip_ban_enabled or reverse proxy.'
+              : `Home Assistant responded with HTTP ${apiCheck.status}.`;
+        res.json({ok: false, status: apiCheck.status, message: hint});
         return;
       }
-      res.json({ok: true, status: r.status, message: 'Connected to Home Assistant API'});
+
+      const statesResult = await fetchHomeAssistantEntities(true, baseUrl, tokenToUse);
+      if (!statesResult.connected) {
+        res.json({
+          ok: false,
+          status: 502,
+          message:
+            statesResult.error ||
+            'Home Assistant /api/ is reachable, but /api/states could not be loaded.',
+        });
+        return;
+      }
+
+      const count = statesResult.entities.length;
+      res.json({
+        ok: true,
+        status: apiCheck.status,
+        entityCount: count,
+        message: `Connected to Home Assistant (${count} ${count === 1 ? 'entity' : 'entities'} detected)`,
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to reach Home Assistant';
       const status = msg.includes('SSRF') || msg.includes('blocked') || msg.includes('scheme') ? 403 : 502;
@@ -1179,6 +1229,7 @@ export function createStudioApp(options?: {
         dockerIcons: currentConfig.dockerIcons,
         rotation: currentConfig.hardware.rotation,
         brightnessPercent: currentConfig.hardware.brightness,
+        luminanceBoost: currentConfig.hardware.luminanceBoost ?? 1.2,
         blank: false,
       });
 
@@ -1224,6 +1275,7 @@ export function createStudioApp(options?: {
           dockerIcons: currentConfig.dockerIcons,
           rotation: currentConfig.hardware.rotation,
           brightnessPercent: currentConfig.hardware.brightness,
+          luminanceBoost: currentConfig.hardware.luminanceBoost ?? 1.2,
           blank: false,
         });
       }
@@ -1469,26 +1521,51 @@ export function createStudioApp(options?: {
       return;
     }
 
-    const {screens, activeScreenId} = parsed.data;
+    const {screens, activeScreenId, replaceAllScreens} = parsed.data;
     if (Array.isArray(screens) && screens.length > 0) {
-      const incomingById = new Map((screens as StudioConfig['screens']).map((s) => [s.id, s]));
-      const mergedScreens = currentConfig.screens.map((s) => incomingById.get(s.id) ?? s);
-      for (const s of screens as StudioConfig['screens']) {
-        if (!mergedScreens.some((existing) => existing.id === s.id)) {
-          mergedScreens.push(s);
+      if (replaceAllScreens) {
+        currentConfig.screens = structuredClone(screens as StudioConfig['screens']);
+      } else {
+        const incomingById = new Map((screens as StudioConfig['screens']).map((s) => [s.id, s]));
+        const mergedScreens = currentConfig.screens.map((s) => incomingById.get(s.id) ?? s);
+        for (const s of screens as StudioConfig['screens']) {
+          if (!mergedScreens.some((existing) => existing.id === s.id)) {
+            mergedScreens.push(s);
+          }
         }
+        currentConfig.screens = mergedScreens;
       }
-      currentConfig.screens = mergedScreens;
     }
 
     const enabledPlaylist = currentConfig.screens.filter((s) => s.enabled);
-    const targetScreens = enabledPlaylist.length > 0 ? enabledPlaylist : currentConfig.screens;
+    if (enabledPlaylist.length === 0) {
+      armSessionPush(false);
+      currentConfig.hardware.autoPushEnabled = false;
+      currentConfig.hardwareDeploy = {
+        ...currentConfig.hardwareDeploy,
+        deployed: false,
+        activeIndex: 0,
+        currentScreenId: null,
+        currentScreenName: null,
+        daemonState: 'idle',
+        screens: [],
+      };
+      saveConfig(currentConfig);
+      res.status(400).json({
+        error: 'All screens are paused — activate at least one screen before pushing.',
+        hardwareDeploy: currentConfig.hardwareDeploy,
+      });
+      return;
+    }
+
+    const targetScreens = enabledPlaylist;
 
     const startIndex = activeScreenId
       ? Math.max(0, targetScreens.findIndex((s) => s.id === activeScreenId))
       : 0;
 
     if (!isSerialWritesActive()) {
+      saveConfig(currentConfig);
       res.status(403).json({
         error:
           'Serial writes are disabled. Validate packets via Diagnostics -> Dry run first, then set AOOSTAR_ENABLE_SERIAL_WRITES=true or unlock serial writes in Settings.',
@@ -1583,6 +1660,7 @@ export function createStudioApp(options?: {
         currentConfig.entityOverrides
       );
       const brightness = currentConfig.hardware.brightness;
+      const luminanceBoost = currentConfig.hardware.luminanceBoost ?? 1.2;
       const rgbaBuffer = renderScreenToRgbaBuffer({
         screen: scr,
         telemetry: snapshot,
@@ -1591,6 +1669,7 @@ export function createStudioApp(options?: {
         dockerIcons: currentConfig.dockerIcons,
         rotation: currentConfig.hardware.rotation,
         brightnessPercent: brightness,
+        luminanceBoost,
         blank: false,
       });
       const meta = await pushHardwareFrame({
@@ -1599,7 +1678,7 @@ export function createStudioApp(options?: {
         screenName: screenName || scr?.name || 'Active Screen',
         devicePath: currentConfig.hardware.devicePath,
         brightnessPercent: 100, // already applied in unified server-side renderer
-        brightnessKey: brightness,
+        brightnessKey: brightness * 100 + Math.round(luminanceBoost * 10),
       });
       res.json(meta);
     } catch (err) {
@@ -1677,7 +1756,7 @@ async function bootstrap() {
   }
 
   const server = app.listen(port, bindHost, () => {
-    console.log(`Aoostar Display Studio v${APP_VERSION} listening on http://${bindHost}:${port}`);
+    console.log(`Aster Design Studio v${APP_VERSION} listening on http://${bindHost}:${port}`);
     const detected = scanUsbSerialDevices();
     const bin = detectAsterctlBinary();
     const aoostar = detected.find((d) => d.isAoostarMatch);

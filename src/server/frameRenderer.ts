@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {Resvg} from '@resvg/resvg-js';
+import {GifReader} from 'omggif';
 import type {
   ExposedEntity,
   FontFamilyOption,
@@ -58,74 +59,147 @@ function discoverFontFiles(): string[] {
   return found;
 }
 
-const imageDataUriCache = new Map<string, {mtimeMs: number; dataUri: string}>();
+interface CachedImageMedia {
+  mtimeMs: number;
+  frames: string[];
+  delaysMs: number[];
+  totalDurationMs: number;
+}
 
-function resolveLocalImageDataUri(rawUrl?: string): string | null {
+const MAX_ANIMATED_GIF_FRAMES = 120;
+const imageMediaCache = new Map<string, CachedImageMedia>();
+
+export function decodeGifToPngFrames(
+  gifBuffer: Uint8Array,
+  maxFrames = MAX_ANIMATED_GIF_FRAMES
+): {frames: string[]; delaysMs: number[]; totalDurationMs: number} | null {
+  try {
+    const reader = new GifReader(gifBuffer);
+    const frameCount = Math.min(maxFrames, reader.numFrames());
+    if (frameCount <= 0) return null;
+
+    const w = reader.width;
+    const h = reader.height;
+    if (w <= 0 || h <= 0 || w * h > 4_000_000) return null;
+
+    const pixelBytes = w * h * 4;
+    let composite = new Uint8Array(pixelBytes);
+    let prevSnapshot = new Uint8Array(pixelBytes);
+    const frames: string[] = [];
+    const delaysMs: number[] = [];
+    let totalDurationMs = 0;
+
+    for (let i = 0; i < frameCount; i++) {
+      const info = reader.frameInfo(i);
+      if (info.disposal === 3) {
+        prevSnapshot = new Uint8Array(composite);
+      }
+
+      const frameRgba = new Uint8Array(composite);
+      reader.decodeAndBlitFrameRGBA(i, frameRgba);
+
+      const pngBuf = encodePngRgba(frameRgba, w, h);
+      frames.push(`data:image/png;base64,${pngBuf.toString('base64')}`);
+
+      const rawDelayMs = (info.delay || 0) * 10;
+      const delayMs = Math.max(40, rawDelayMs < 20 ? 100 : rawDelayMs);
+      delaysMs.push(delayMs);
+      totalDurationMs += delayMs;
+
+      if (info.disposal === 2) {
+        const nextComposite = new Uint8Array(frameRgba);
+        const startY = Math.max(0, info.y);
+        const endY = Math.min(h, info.y + info.height);
+        const startX = Math.max(0, info.x);
+        const endX = Math.min(w, info.x + info.width);
+        for (let py = startY; py < endY; py++) {
+          const rowBase = py * w * 4;
+          for (let px = startX; px < endX; px++) {
+            const p = rowBase + px * 4;
+            nextComposite[p] = 0;
+            nextComposite[p + 1] = 0;
+            nextComposite[p + 2] = 0;
+            nextComposite[p + 3] = 0;
+          }
+        }
+        composite = nextComposite;
+      } else if (info.disposal === 3) {
+        composite = prevSnapshot;
+      } else {
+        composite = frameRgba;
+      }
+    }
+
+    return {
+      frames,
+      delaysMs,
+      totalDurationMs: Math.max(100, totalDurationMs),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function pickAnimatedFrame(cached: CachedImageMedia, now: Date): string {
+  if (cached.frames.length <= 1) return cached.frames[0] || '';
+  const elapsed = now.getTime() % Math.max(1, cached.totalDurationMs);
+  let acc = 0;
+  for (let i = 0; i < cached.frames.length; i++) {
+    acc += cached.delaysMs[i] ?? 100;
+    if (elapsed < acc) return cached.frames[i];
+  }
+  return cached.frames[cached.frames.length - 1];
+}
+
+function resolveDiskPathForMediaUrl(rawUrl?: string): string | null {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
   const url = rawUrl.trim();
   if (!url) return null;
 
-  // Allow safe raster data URIs directly (explicitly block SVG data URIs)
-  if (/^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,[a-z0-9+/=\s]+$/i.test(url)) {
-    return url;
-  }
-
-  let diskPath: string | null = null;
   const cwd = process.cwd();
-
   if (url.startsWith('/uploads/')) {
     const uploadsRoot = path.resolve(cwd, 'data', 'uploads');
     const candidate = path.resolve(uploadsRoot, path.basename(url.split('?')[0]));
-    if (candidate.startsWith(uploadsRoot + path.sep)) {
-      diskPath = candidate;
-    }
+    if (candidate.startsWith(uploadsRoot + path.sep)) return candidate;
   } else if (url.startsWith('/src/assets/images/')) {
     const baseName = path.basename(url.split('?')[0]);
     const assetsRoot = path.resolve(cwd, 'src', 'assets', 'images');
     const candidate = path.resolve(assetsRoot, baseName);
     if (candidate.startsWith(assetsRoot + path.sep) && fs.existsSync(candidate)) {
-      diskPath = candidate;
-    } else {
-      const distAssetsRoot = path.resolve(cwd, 'dist', 'assets');
-      if (fs.existsSync(distAssetsRoot)) {
-        const parsed = path.parse(baseName);
-        try {
-          const matched = fs
-            .readdirSync(distAssetsRoot)
-            .find(
-              (f) =>
-                f === baseName ||
-                (f.startsWith(`${parsed.name}-`) && f.endsWith(parsed.ext))
-            );
-          if (matched) {
-            const distCandidate = path.resolve(distAssetsRoot, matched);
-            if (distCandidate.startsWith(distAssetsRoot + path.sep)) {
-              diskPath = distCandidate;
-            }
-          }
-        } catch {
-          // ignore
+      return candidate;
+    }
+    const distAssetsRoot = path.resolve(cwd, 'dist', 'assets');
+    if (fs.existsSync(distAssetsRoot)) {
+      const parsed = path.parse(baseName);
+      try {
+        const matched = fs
+          .readdirSync(distAssetsRoot)
+          .find(
+            (f) => f === baseName || (f.startsWith(`${parsed.name}-`) && f.endsWith(parsed.ext))
+          );
+        if (matched) {
+          const distCandidate = path.resolve(distAssetsRoot, matched);
+          if (distCandidate.startsWith(distAssetsRoot + path.sep)) return distCandidate;
         }
+      } catch {
+        // ignore
       }
     }
   } else if (url.startsWith('/assets/')) {
     const distAssetsRoot = path.resolve(cwd, 'dist', 'assets');
     const candidate = path.resolve(distAssetsRoot, path.basename(url.split('?')[0]));
-    if (candidate.startsWith(distAssetsRoot + path.sep)) {
-      diskPath = candidate;
-    }
+    if (candidate.startsWith(distAssetsRoot + path.sep)) return candidate;
   }
+  return null;
+}
 
-  if (!diskPath) return null;
-
+function loadMediaEntry(diskPath: string): CachedImageMedia | null {
   try {
     const st = fs.statSync(diskPath);
     if (!st.isFile() || st.size <= 0 || st.size > 16 * 1024 * 1024) return null;
 
-    const cached = imageDataUriCache.get(diskPath);
-    if (cached && cached.mtimeMs === st.mtimeMs) {
-      return cached.dataUri;
-    }
+    const cached = imageMediaCache.get(diskPath);
+    if (cached && cached.mtimeMs === st.mtimeMs) return cached;
 
     const ext = path.extname(diskPath).toLowerCase();
     const mime =
@@ -142,14 +216,103 @@ function resolveLocalImageDataUri(rawUrl?: string): string | null {
                 : null;
     if (!mime) return null;
 
-    const b64 = fs.readFileSync(diskPath).toString('base64');
-    const dataUri = `data:${mime};base64,${b64}`;
-    if (imageDataUriCache.size > 64) imageDataUriCache.clear();
-    imageDataUriCache.set(diskPath, {mtimeMs: st.mtimeMs, dataUri});
-    return dataUri;
+    const fileBuf = fs.readFileSync(diskPath);
+    let entry: CachedImageMedia;
+    if (ext === '.gif') {
+      const decoded = decodeGifToPngFrames(fileBuf);
+      if (decoded && decoded.frames.length > 0) {
+        entry = {mtimeMs: st.mtimeMs, ...decoded};
+      } else {
+        entry = {
+          mtimeMs: st.mtimeMs,
+          frames: [`data:image/gif;base64,${fileBuf.toString('base64')}`],
+          delaysMs: [100],
+          totalDurationMs: 100,
+        };
+      }
+    } else {
+      entry = {
+        mtimeMs: st.mtimeMs,
+        frames: [`data:${mime};base64,${fileBuf.toString('base64')}`],
+        delaysMs: [100],
+        totalDurationMs: 100,
+      };
+    }
+
+    if (imageMediaCache.size > 48) imageMediaCache.clear();
+    imageMediaCache.set(diskPath, entry);
+    return entry;
   } catch {
     return null;
   }
+}
+
+export function resolveLocalImageDataUri(rawUrl?: string, now = new Date()): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const url = rawUrl.trim();
+  if (!url) return null;
+
+  if (/^data:image\/gif;base64,[a-z0-9+/=\s]+$/i.test(url)) {
+    const cached = imageMediaCache.get(url);
+    if (cached) return pickAnimatedFrame(cached, now);
+    try {
+      const b64 = url.split(',')[1]?.replace(/\s+/g, '') || '';
+      const decoded = decodeGifToPngFrames(Buffer.from(b64, 'base64'));
+      if (decoded && decoded.frames.length > 0) {
+        const entry: CachedImageMedia = {mtimeMs: 0, ...decoded};
+        if (imageMediaCache.size > 48) imageMediaCache.clear();
+        imageMediaCache.set(url, entry);
+        return pickAnimatedFrame(entry, now);
+      }
+    } catch {
+      // fall through to raw gif data URI
+    }
+    return url;
+  }
+
+  // Allow safe raster data URIs directly (explicitly block SVG data URIs)
+  if (/^data:image\/(png|jpeg|jpg|webp|avif);base64,[a-z0-9+/=\s]+$/i.test(url)) {
+    return url;
+  }
+
+  const diskPath = resolveDiskPathForMediaUrl(url);
+  if (!diskPath) return null;
+  const entry = loadMediaEntry(diskPath);
+  if (!entry) return null;
+  return pickAnimatedFrame(entry, now);
+}
+
+export function screenHasAnimatedGif(
+  screen?: LcdScreen | null,
+  dockerIcons?: Record<string, string>
+): boolean {
+  if (!screen) return false;
+  const urls: string[] = [];
+  if (screen.backgroundType === 'image' && screen.backgroundImage) {
+    urls.push(screen.backgroundImage);
+  }
+  for (const w of screen.widgets) {
+    if (w.imageUrl) urls.push(w.imageUrl);
+    if (w.bgImageUrl) urls.push(w.bgImageUrl);
+  }
+  if (dockerIcons) {
+    for (const val of Object.values(dockerIcons)) {
+      if (val) urls.push(val);
+    }
+  }
+  return urls.some((u) => {
+    const clean = u.trim();
+    if (!clean) return false;
+    if (/\.gif(\?|$)/i.test(clean) || /^data:image\/gif;base64,/i.test(clean)) {
+      const diskPath = resolveDiskPathForMediaUrl(clean);
+      if (diskPath) {
+        const entry = loadMediaEntry(diskPath);
+        return Boolean(entry && entry.frames.length > 1);
+      }
+      return true;
+    }
+    return false;
+  });
 }
 
 function escapeXml(raw: string | number | null | undefined): string {
@@ -380,7 +543,7 @@ function renderWidgetSvg(params: {
     `<g font-family="${fontFamily}" clip-path="url(#${clipId})">`,
   ];
 
-  const bgImageData = resolveLocalImageDataUri(w.bgImageUrl);
+  const bgImageData = resolveLocalImageDataUri(w.bgImageUrl, now);
   if (bgImageData) {
     const par = w.bgImageFit === 'contain' ? 'xMidYMid meet' : 'xMidYMid slice';
     const bgImgOp = Math.max(0, Math.min(1, w.bgImageOpacity ?? 1));
@@ -403,7 +566,7 @@ function renderWidgetSvg(params: {
         )}</text>`
       );
     } else {
-      const layerData = resolveLocalImageDataUri(w.imageUrl);
+      const layerData = resolveLocalImageDataUri(w.imageUrl, now);
       if (layerData) {
         const par = w.imageFit === 'contain' ? 'xMidYMid meet' : 'xMidYMid slice';
         parts.push(
@@ -688,7 +851,7 @@ function renderWidgetSvg(params: {
     } else {
       running.slice(0, maxRows).forEach((c, idx) => {
         const ry = bodyY + itemSize + 4 + idx * rowStep;
-        const iconData = resolveLocalImageDataUri(dockerIcons[c.name]);
+        const iconData = resolveLocalImageDataUri(dockerIcons[c.name], now);
         const iconY = ry - iconSize + 3;
         if (iconData) {
           parts.push(
@@ -1136,7 +1299,7 @@ function buildScreenSvgDocument(params: {
   ];
 
   if (screen.backgroundType === 'image' && screen.backgroundImage) {
-    const bgData = resolveLocalImageDataUri(screen.backgroundImage);
+    const bgData = resolveLocalImageDataUri(screen.backgroundImage, now);
     if (bgData) {
       bodyParts.push(
         `<image href="${bgData}" x="0" y="0" width="${canvasW}" height="${canvasH}" preserveAspectRatio="xMidYMid slice" />`
@@ -1195,6 +1358,39 @@ function rotatePortraitRgbaToPhysicalLcd(
   return out;
 }
 
+const luminanceLutCache = new Map<string, Uint8Array>();
+
+export function applyLuminanceBoostRgba(
+  rgba: Buffer,
+  luminanceBoost = 1.0
+): Buffer {
+  const boost = Number.isFinite(luminanceBoost) ? Math.max(1.0, Math.min(1.6, luminanceBoost)) : 1.0;
+  if (boost <= 1.01) return rgba;
+
+  const key = boost.toFixed(2);
+  let lut = luminanceLutCache.get(key);
+  if (!lut) {
+    lut = new Uint8Array(256);
+    const gammaInv = 1 / boost;
+    const gain = 1 + (boost - 1) * 0.14;
+    for (let v = 0; v < 256; v++) {
+      const norm = v / 255;
+      const lifted = Math.pow(norm, gammaInv) * gain;
+      lut[v] = Math.min(255, Math.max(0, Math.round(lifted * 255)));
+    }
+    luminanceLutCache.set(key, lut);
+  }
+
+  const out = Buffer.allocUnsafe(rgba.length);
+  for (let i = 0; i < rgba.length; i += 4) {
+    out[i] = lut[rgba[i]];
+    out[i + 1] = lut[rgba[i + 1]];
+    out[i + 2] = lut[rgba[i + 2]];
+    out[i + 3] = rgba[i + 3];
+  }
+  return out;
+}
+
 export function renderScreenToRgbaBuffer(params: {
   screen: LcdScreen;
   telemetry: TelemetrySnapshot;
@@ -1203,6 +1399,7 @@ export function renderScreenToRgbaBuffer(params: {
   dockerIcons?: Record<string, string>;
   rotation?: 0 | 90 | 180 | 270;
   brightnessPercent?: number;
+  luminanceBoost?: number;
   blank?: boolean;
   now?: Date;
 }): Buffer {
@@ -1244,11 +1441,13 @@ export function renderScreenToRgbaBuffer(params: {
     physicalRgba = Buffer.from(rawPixels.buffer, rawPixels.byteOffset, rawPixels.byteLength);
   }
 
+  const boostedRgba = applyLuminanceBoostRgba(physicalRgba, params.luminanceBoost ?? 1.0);
+
   if (params.brightnessPercent !== undefined && params.brightnessPercent < 100) {
-    return applyBrightnessScaleRgba(physicalRgba, params.brightnessPercent, LCD_W, LCD_H);
+    return applyBrightnessScaleRgba(boostedRgba, params.brightnessPercent, LCD_W, LCD_H);
   }
 
-  return physicalRgba;
+  return boostedRgba;
 }
 
 export function renderScreenToPngBuffer(params: {
@@ -1259,6 +1458,7 @@ export function renderScreenToPngBuffer(params: {
   dockerIcons?: Record<string, string>;
   rotation?: 0 | 90 | 180 | 270;
   brightnessPercent?: number;
+  luminanceBoost?: number;
   blank?: boolean;
   now?: Date;
 }): Buffer {

@@ -2038,26 +2038,179 @@ export function getSimulationTelemetry(haConnected: boolean): TelemetrySnapshot 
   };
 }
 
+const HA_STATES_TIMEOUT_MS = 8000;
+const HA_STATES_MAX_BYTES = 24 * 1024 * 1024; // 24 MiB for large HA /api/states payloads
+
+export function normalizeHomeAssistantBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return trimmed;
+    }
+    let cleanPath = parsed.pathname.replace(/\/+$/, '');
+    cleanPath = cleanPath.replace(/\/api(?:\/states)?$/i, '');
+    cleanPath = cleanPath.replace(/\/lovelace(?:\/.*)?$/i, '');
+    parsed.pathname = cleanPath || '/';
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.toString().replace(/\/+$/, '');
+  } catch {
+    return trimmed.replace(/\/api(?:\/states)?$/i, '');
+  }
+}
+
+export function trimHomeAssistantEntity(raw: unknown): HomeAssistantEntity | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  if (typeof rec.entity_id !== 'string' || !rec.entity_id.trim()) return null;
+  const attrs =
+    rec.attributes && typeof rec.attributes === 'object'
+      ? (rec.attributes as Record<string, unknown>)
+      : {};
+  return {
+    entity_id: rec.entity_id,
+    state: rec.state !== undefined && rec.state !== null ? String(rec.state) : 'unknown',
+    attributes: {
+      ...(typeof attrs.friendly_name === 'string' ? {friendly_name: attrs.friendly_name} : {}),
+      ...(typeof attrs.unit_of_measurement === 'string'
+        ? {unit_of_measurement: attrs.unit_of_measurement}
+        : {}),
+      ...(typeof attrs.device_class === 'string' ? {device_class: attrs.device_class} : {}),
+    },
+    last_changed: typeof rec.last_changed === 'string' ? rec.last_changed : '',
+  };
+}
+
+export function formatHomeAssistantFetchError(err: unknown, rawUrl: string): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  let hostname = '';
+  try {
+    hostname = new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    // ignore invalid URL
+  }
+
+  if (err instanceof Error && (err.name === 'AbortError' || /abort/i.test(msg))) {
+    return 'Home Assistant /api/states request timed out after 8s. Check network latency or host reachability.';
+  }
+  if (/byte limit/i.test(msg)) {
+    return 'Home Assistant /api/states response exceeded the 24 MiB safety limit.';
+  }
+  if (/DNS resolution failed|DNS returned no addresses/i.test(msg)) {
+    if (hostname.endsWith('.local')) {
+      return `Could not resolve "${hostname}" inside Docker. Try your Home Assistant LAN IP (e.g. http://192.168.1.50:8123).`;
+    }
+    return msg;
+  }
+  if (/SSRF|blocked|scheme|Invalid URL|embedded credentials|hostname is missing/i.test(msg)) {
+    return msg;
+  }
+  return `Unable to reach Home Assistant${hostname ? ` (${hostname})` : ''}. Check URL, port, and container network access.`;
+}
+
 export async function fetchHomeAssistantEntities(
   haEnabled: boolean,
   haUrl: string,
   haToken: string
-): Promise<{connected: boolean; entities: HomeAssistantEntity[]}> {
-  if (haEnabled && haUrl && haToken) {
-    const base = haUrl.replace(/\/+$/, '');
-    const data = await fetchJsonWithTimeout(`${base}/api/states`, haToken);
-    if (Array.isArray(data)) {
-      return {
-        connected: true,
-        entities: data as HomeAssistantEntity[],
-      };
-    }
+): Promise<{connected: boolean; entities: HomeAssistantEntity[]; error: string | null}> {
+  if (!haEnabled) {
+    return {connected: false, entities: [], error: null};
+  }
+  if (!haUrl.trim()) {
+    return {connected: false, entities: [], error: 'Home Assistant URL is empty.'};
+  }
+  if (!haToken.trim()) {
+    return {
+      connected: false,
+      entities: [],
+      error: 'Home Assistant Long-Lived Access Token is missing.',
+    };
   }
 
-  return {
-    connected: false,
-    entities: [],
-  };
+  const base = normalizeHomeAssistantBaseUrl(haUrl);
+  const targetUrl = `${base}/api/states`;
+  try {
+    const res = await safeOutboundFetch(targetUrl, {
+      headers: {
+        Authorization: `Bearer ${haToken.trim()}`,
+        Accept: 'application/json',
+      },
+      timeoutMs: HA_STATES_TIMEOUT_MS,
+      maxBytes: HA_STATES_MAX_BYTES,
+    });
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        return {
+          connected: false,
+          entities: [],
+          error:
+            'Home Assistant rejected the Long-Lived Access Token (HTTP 401). Generate a new token in HA Profile -> Security.',
+        };
+      }
+      if (res.status === 403) {
+        return {
+          connected: false,
+          entities: [],
+          error:
+            'Home Assistant denied access (HTTP 403). Check HA trusted/IP ban settings (ip_ban_enabled) or reverse proxy.',
+        };
+      }
+      if (res.status === 404) {
+        return {
+          connected: false,
+          entities: [],
+          error:
+            'Home Assistant /api/states returned HTTP 404. Use the base URL without /api (e.g. http://192.168.1.50:8123) and ensure api: is active.',
+        };
+      }
+      return {
+        connected: false,
+        entities: [],
+        error: `Home Assistant /api/states returned HTTP ${res.status}.`,
+      };
+    }
+
+    let data: unknown;
+    try {
+      data = JSON.parse(res.bodyBuffer.toString('utf8')) as unknown;
+    } catch {
+      return {
+        connected: false,
+        entities: [],
+        error:
+          'Home Assistant returned non-JSON data instead of /api/states. Check the URL and port (typically :8123).',
+      };
+    }
+
+    if (!Array.isArray(data)) {
+      return {
+        connected: false,
+        entities: [],
+        error: 'Home Assistant /api/states did not return an entity list array.',
+      };
+    }
+
+    const entities: HomeAssistantEntity[] = [];
+    for (const item of data) {
+      const trimmed = trimHomeAssistantEntity(item);
+      if (trimmed) entities.push(trimmed);
+    }
+
+    return {
+      connected: true,
+      entities,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      connected: false,
+      entities: [],
+      error: formatHomeAssistantFetchError(err, base),
+    };
+  }
 }
 
 export function getByJsonPath(obj: unknown, dotPath?: string): string | number | null {
@@ -2115,6 +2268,7 @@ export async function pollCustomConnections(connections: CustomConnection[]): Pr
 export interface IntegrationPollCache {
   updatedAt: number;
   haConnected: boolean;
+  haError: string | null;
   haEntities: HomeAssistantEntity[];
   customConnections: CustomConnection[];
 }
@@ -2122,33 +2276,54 @@ export interface IntegrationPollCache {
 let cachedIntegrationPoll: IntegrationPollCache = {
   updatedAt: 0,
   haConnected: false,
+  haError: null,
   haEntities: [],
   customConnections: [],
 };
 let integrationPollTimer: NodeJS.Timeout | null = null;
-let integrationPollInFlight: Promise<IntegrationPollCache> | null = null;
+let integrationPollInFlight: {epoch: number; promise: Promise<IntegrationPollCache>} | null = null;
+let integrationConfigEpoch = 0;
+
+export function invalidateIntegrationsCache(): void {
+  integrationConfigEpoch += 1;
+  integrationPollInFlight = null;
+  cachedIntegrationPoll = {
+    ...cachedIntegrationPoll,
+    updatedAt: 0,
+  };
+}
 
 export async function refreshIntegrationsCache(cfg: StudioConfig): Promise<IntegrationPollCache> {
-  if (integrationPollInFlight) return await integrationPollInFlight;
-  integrationPollInFlight = (async () => {
+  const epochAtStart = integrationConfigEpoch;
+  if (integrationPollInFlight && integrationPollInFlight.epoch === epochAtStart) {
+    return await integrationPollInFlight.promise;
+  }
+  const promise = (async () => {
     try {
       const {haEnabled, haUrl, haToken, customConnections} = cfg.integrations;
       const [haRes, polledCustom] = await Promise.all([
         fetchHomeAssistantEntities(haEnabled, haUrl, haToken),
         pollCustomConnections(customConnections),
       ]);
-      cachedIntegrationPoll = {
+      const next: IntegrationPollCache = {
         updatedAt: Date.now(),
         haConnected: haRes.connected,
+        haError: haRes.error,
         haEntities: haRes.entities,
         customConnections: polledCustom,
       };
-      return cachedIntegrationPoll;
+      if (epochAtStart === integrationConfigEpoch) {
+        cachedIntegrationPoll = next;
+      }
+      return next;
     } finally {
-      integrationPollInFlight = null;
+      if (integrationPollInFlight?.epoch === epochAtStart) {
+        integrationPollInFlight = null;
+      }
     }
   })();
-  return await integrationPollInFlight;
+  integrationPollInFlight = {epoch: epochAtStart, promise};
+  return await promise;
 }
 
 export async function getCachedOrRefreshIntegrations(

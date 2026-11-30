@@ -1,6 +1,12 @@
-# Aoostar Display Studio
+<p align="center">
+  <img src="./icon.png" alt="Aster Design Studio Logo" width="128" height="128" />
+</p>
+
+# Aster Design Studio
 
 Open-source, local-first Dockerized telemetry monitor and **960×376 secondary USB-UART LCD studio** for **Aoostar NAS** hardware (WTR MAX / GEM12+ PRO, USB-UART `VID 0x0416`, `PID 0x90A1`), created and maintained by **JoshC1994**.
+
+*Named **Aster Design Studio** in tribute to [`zehnm/aoostar-rs`](https://github.com/zehnm/aoostar-rs)'s `asterctl` — where **Aster** (Greek for "star") echoes **AOOSTAR**.*
 
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-Support-FFDD00?style=flat-square&logo=buy-me-a-coffee&logoColor=000000)](https://buymeacoffee.com/M50wCmpncp)
 ![Platform](https://img.shields.io/badge/Docker-Unraid%20%7C%20Linux-2496ED?style=flat-square&logo=docker&logoColor=white)
@@ -9,13 +15,13 @@ Open-source, local-first Dockerized telemetry monitor and **960×376 secondary U
 Repository: `https://github.com/JoshC1994/AOOSTAR_SCREEN_CONTROL`  
 Container Image: `ghcr.io/joshc1994/aoostar_screen_control:latest`
 
-![Aoostar NAS Hardware Display Showcase](./docs/nas_lcd_showcase.jpg)
+![Aster Design Studio Hardware Display Showcase](./docs/nas_lcd_showcase.jpg)
 
 ---
 
-## Why Aoostar Display Studio? (Security & Open Source)
+## Why Aster Design Studio? (Security & Open Source)
 
-Many mini-PC and NAS owners avoid proprietary OEM Windows display utilities because closed-source vendor binaries often bundle opaque background services, elevated privileges, or undocumented network calls. **Aoostar Display Studio** replaces OEM software with an auditable, 100% local Docker container:
+Many mini-PC and NAS owners avoid proprietary OEM Windows display utilities because closed-source vendor binaries often bundle opaque background services, elevated privileges, or undocumented network calls. **Aster Design Studio** replaces OEM software with an auditable, 100% local Docker container:
 
 - **Zero Cloud / Zero Phone-Home**: Runs entirely inside your LAN; no external analytics, telemetry, or vendor accounts.
 - **Hardened Authentication & Network Guards**: Salted `scrypt` credential storage (`data/credentials.json` mode `0600`), LAN-only guard while using default credentials, login rate limiting, hashed API tokens, host-header & `Origin` CSRF validation, outbound SSRF IP/CIDR filtering, and magic-byte upload validation (SVG disabled).
@@ -35,7 +41,9 @@ Clean live 960×376 showcase by default, with a **Test Rotate** browser preview 
 
 ## Key Features
 
-- **Clean Screens Preview + Toggleable Studio Editor**: View your live 960×376 LCD frame distraction-free, test multi-screen cycling locally with **Test Rotate**, or click **Edit** to reveal Blocks, Themes, Media Library (PNG/JPG/WebP/GIF/MP4/WebM), Snap Grid, and the Block Inspector.
+- **Clean Screens Preview + Toggleable Studio Editor**: View your live 960×376 LCD frame distraction-free, test multi-screen cycling locally with **Test Rotate**, or click **Edit** to reveal Blocks, Themes (**OEM Bright Light**, **Dark Obsidian**, **GTA6 Vice**, **Rainforest**, **Tropical Beach**, **Cyberpunk**, **Steampunk**, **Techno Grid**, **Mario Retro**, and more), custom Screen Background Color & Card Recolor controls, Media Library, Snap Grid, and Inspector.
+- **Sub-1-Second Dynamic Updates & Animated GIFs**: Configurable push cadence down to **0.2s** (default `0.5s`) with telemetry caching so digital clocks and metrics stay butter-smooth without dropping seconds, plus server-side multi-frame animated GIF decoding (`omggif`) that animates GIF layers and icons live on the LCD.
+- **OEM-Bright Panel Calibration**: Built-in **Panel Luminance Boost** (`1.0x`, `1.2x` OEM Vivid, `1.38x` Daylight Max) lifts shadow/midtone contrast to match OEM Windows brightness alongside bright daylight light-mode themes.
 - **Unified Entities & Connection Wizard**: Built-in host telemetry plus a guided **Add Connection Wizard** for **Home Assistant** and **Custom HTTP / JSON APIs** (Pi-hole, Tautulli, solar inverters, UPS, etc.) with live endpoint testing and clickable JSON key detection.
 - **One-Click Cards & Multi-Entity Graphs**: Select any exposed entity to place a **Number**, **Graph**, or **Gauge**, or select multiple entities at once to build a **Multi-Series Line/Area Graph**, **Bar Chart**, or **Number List** on any screen.
 - **Organized Settings & Built-In Diagnostics**: Settings cleanly separates **Screens & Rotation** (hardware Auto-Rotate & dwell seconds), **Entities & Connections**, **Display & Hardware**, **Security**, and full **Diagnostics** (protocol dry run, safe `DISPLAY_ON` probe, and live TX/RX logs for fault-finding).
@@ -110,7 +118,7 @@ services:
 
 ## Next Stage & Platform Roadmap
 
-Because Aoostar Display Studio is built as a lightweight, non-root OCI Docker container, it can already run anywhere Docker and USB passthrough are supported. Planned for the **Next Stage**:
+Because Aster Design Studio is built as a lightweight, non-root OCI Docker container, it can already run anywhere Docker and USB passthrough are supported. Planned for the **Next Stage**:
 
 - **TrueNAS SCALE Support**: Verified TrueNAS SCALE Custom App deployment guide, native USB-UART (`/dev/ttyACM0`) passthrough documentation, and expanded ZFS pool / dataset telemetry widgets.
 - **Broader NAS & Linux Presets**: Additional out-of-the-box screen templates tuned for TrueNAS, Proxmox/homelab nodes, and bare-metal Debian/Ubuntu servers.
@@ -121,7 +129,7 @@ Because Aoostar Display Studio is built as a lightweight, non-root OCI Docker co
 ## Transport Architecture & Compatibility Trade-Offs
 
 - **Single Serial Owner (`Node.js`)**: All live rendering, rotation, sleep blanking (`DISPLAY_OFF`/`DISPLAY_ON`), brightness scaling, and frame diff-caching run directly inside the Node.js async USB-UART driver. `asterctl` is **not** required or bundled by default.
-- **No `monitor.json` / `sensor-mapping.cfg` Compatibility**: External `zehnm/aoostar-rs` `monitor.json` panel definitions and `sensor-mapping.cfg` files are **not** consumed by Aoostar Display Studio, because the app renders live widget layouts server-side via `@resvg/resvg-js` with per-screen `durationSec` dwell timers.
+- **No `monitor.json` / `sensor-mapping.cfg` Compatibility**: External `zehnm/aoostar-rs` `monitor.json` panel definitions and `sensor-mapping.cfg` files are **not** consumed by Aster Design Studio, because the app renders live widget layouts server-side via `@resvg/resvg-js` with per-screen `durationSec` dwell timers.
 - **Optional `asterctl` Diagnostics**: Mounting an external `asterctl` binary (`/usr/local/bin/asterctl` or `AOOSTAR_ASTERCTL_BIN`) unlocks `--simulate --save` reference comparison and manual `--on` / `--off` checks inside **Settings -> Diagnostics** under the shared serial mutex.
 
 ---
@@ -129,7 +137,7 @@ Because Aoostar Display Studio is built as a lightweight, non-root OCI Docker co
 ## Reverse Proxy, Udev & Docker Socket Proxy
 
 ### Reverse Proxy
-Aoostar Display Studio validates `Host` and `Origin` headers to prevent DNS rebinding and CSRF:
+Aster Design Studio validates `Host` and `Origin` headers to prevent DNS rebinding and CSRF:
 1. Proxy traffic to `http://<SERVER-IP>:3000` and forward `Host`, `X-Forwarded-Host`, and `X-Forwarded-Proto`.
 2. Set container environment variables:
    - `AOOSTAR_ALLOWED_HOSTS=lcd.yourdomain.com`
@@ -176,15 +184,15 @@ npm start
 
 ## Acknowledgements & Thanks
 
-- **[zehnm / aoostar-rs](https://github.com/zehnm/aoostar-rs)** — Huge shoutout to **zehnm** for reverse-engineering and documenting the Aoostar WTR MAX / GEM12+ PRO USB-UART display protocol (`VID 0x0416`, `PID 0x90A1`, `960×376` RGB565 LE framing). This project wouldn't exist without their groundwork.
-- **ApexCharts** & **`@resvg/resvg-js`** — Powering live charting and crisp headless frame rendering.
+- **[zehnm / aoostar-rs (`asterctl`)](https://github.com/zehnm/aoostar-rs)** — Huge shoutout to **zehnm** for reverse-engineering and documenting the Aoostar WTR MAX / GEM12+ PRO USB-UART display protocol (`VID 0x0416`, `PID 0x90A1`, `960×376` RGB565 LE framing). **Aster Design Studio** takes its name from **`asterctl`** (*Aster*: Greek for *star*, echoing *AOOSTAR*).
+- **ApexCharts**, **`omggif`**, & **`@resvg/resvg-js`** — Powering live charting, multi-frame GIF playback, and crisp headless frame rendering.
 - **Unraid & Self-Hosted Community** — Real-hardware testing, serial diagnostics feedback, and template improvements.
 
 ---
 
 ## Support the Project
 
-If Aoostar Display Studio helped power your NAS display or replace OEM software, consider supporting ongoing development:
+If Aster Design Studio helped power your NAS display or replace OEM software, consider supporting ongoing development:
 
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-Support%20JoshC1994-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=000000)](https://buymeacoffee.com/M50wCmpncp)
 

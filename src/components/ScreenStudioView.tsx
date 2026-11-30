@@ -2077,7 +2077,7 @@ export function ScreenStudioView({
               <div className="pb-3 border-b border-slate-200 dark:border-[#1F2937]">
                 <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100">Screen Settings</h2>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-                  Configure display timing and background readability.
+                  Configure display timing, screen colors, and background readability.
                 </p>
               </div>
 
@@ -2091,6 +2091,203 @@ export function ScreenStudioView({
                   onChange={(e) => updateActiveScreen((s) => ({...s, name: e.target.value}))}
                   className="w-full px-2.5 py-1.5 rounded bg-slate-50 dark:bg-[#0B0E14] border border-slate-300 dark:border-[#263042] text-xs text-slate-900 dark:text-slate-100"
                 />
+              </div>
+
+              {/* Quick Screen Mode & Themes Shortcut */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                    Screen Appearance &amp; Color
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setLeftTab('themes')}
+                    className="text-[11px] font-medium text-amber-600 dark:text-amber-400 hover:underline whitespace-nowrap"
+                  >
+                    Themes Drawer
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const oemLight = LCD_THEMES.find((t) => t.id === 'light-oem');
+                      if (oemLight) applyThemeToActiveScreen(oemLight);
+                    }}
+                    className={`py-1.5 px-2 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                      activeScreen.themeId === 'light-oem'
+                        ? 'bg-amber-500/20 border-amber-500/60 text-amber-700 dark:text-amber-300'
+                        : 'bg-slate-100 dark:bg-[#121824] border-slate-300 dark:border-[#263042] text-slate-800 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500'
+                    }`}
+                  >
+                    OEM Light
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const brightDark = LCD_THEMES.find((t) => t.id === 'dark');
+                      if (brightDark) applyThemeToActiveScreen(brightDark);
+                    }}
+                    className={`py-1.5 px-2 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                      activeScreen.themeId === 'dark'
+                        ? 'bg-amber-500/20 border-amber-500/60 text-amber-700 dark:text-amber-300'
+                        : 'bg-slate-100 dark:bg-[#121824] border-slate-300 dark:border-[#263042] text-slate-800 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500'
+                    }`}
+                  >
+                    Bright Dark
+                  </button>
+                </div>
+
+                {/* Background Type Selector */}
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => updateActiveScreen((s) => ({...s, backgroundType: 'solid', themeId: undefined}))}
+                    className={`py-1.5 rounded text-[11px] font-medium border transition-colors ${
+                      activeScreen.backgroundType === 'solid'
+                        ? 'bg-amber-500/20 border-amber-500/60 text-amber-700 dark:text-amber-300'
+                        : 'bg-slate-100 dark:bg-[#121824] border-slate-300 dark:border-[#263042] text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    Solid Color
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateActiveScreen((s) => ({
+                        ...s,
+                        backgroundType: 'image',
+                        backgroundImage: s.backgroundImage || PRESET_BACKGROUNDS[0].url,
+                        themeId: undefined,
+                      }))
+                    }
+                    className={`py-1.5 rounded text-[11px] font-medium border transition-colors ${
+                      activeScreen.backgroundType === 'image'
+                        ? 'bg-amber-500/20 border-amber-500/60 text-amber-700 dark:text-amber-300'
+                        : 'bg-slate-100 dark:bg-[#121824] border-slate-300 dark:border-[#263042] text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    Background Image
+                  </button>
+                </div>
+
+                {/* Screen Background Color Swatches + Color Picker */}
+                <div className="pt-1">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-[11px] text-slate-600 dark:text-slate-400">Screen Background Color</span>
+                    <span className="text-[10px] font-mono text-slate-500 uppercase">
+                      {activeScreen.backgroundColor}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {['#FFFFFF', '#F1F5F9', '#38BDF8', '#0B0E14', '#111827', '#1E1B4B', '#064E3B'].map(
+                      (hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() =>
+                            updateActiveScreen((s) => ({
+                              ...s,
+                              backgroundType: 'solid',
+                              backgroundColor: hex,
+                              themeId: undefined,
+                            }))
+                          }
+                          title={`Set background color ${hex}`}
+                          className={`w-6 h-6 rounded border transition-transform ${
+                            activeScreen.backgroundColor.toLowerCase() === hex.toLowerCase() &&
+                            activeScreen.backgroundType === 'solid'
+                              ? 'border-amber-500 ring-1 ring-amber-400 scale-105'
+                              : 'border-slate-300 dark:border-[#263042]'
+                          }`}
+                          style={{backgroundColor: hex}}
+                        />
+                      )
+                    )}
+                    <label
+                      title="Custom screen background color"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-300 dark:border-[#263042] bg-slate-50 dark:bg-[#0B0E14] text-[10px] text-slate-700 dark:text-slate-300 cursor-pointer"
+                    >
+                      <input
+                        type="color"
+                        value={activeScreen.backgroundColor}
+                        onChange={(e) =>
+                          updateActiveScreen((s) => ({
+                            ...s,
+                            backgroundType: 'solid',
+                            backgroundColor: e.target.value,
+                            themeId: undefined,
+                          }))
+                        }
+                        className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"
+                      />
+                      Custom
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {/* Recolor All Cards on Screen */}
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                  Recolor All Cards on Screen
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateActiveScreen((s) => ({
+                        ...s,
+                        widgets: s.widgets.map((w) => ({
+                          ...w,
+                          bgColor: '#FFFFFF',
+                          bgOpacity: 0.94,
+                          textColor: '#0F172A',
+                          borderOpacity: 0.45,
+                        })),
+                      }))
+                    }
+                    className="py-1.5 px-1.5 rounded text-[11px] font-medium border border-slate-300 dark:border-[#263042] bg-slate-100 dark:bg-[#121824] text-slate-800 dark:text-slate-200 hover:border-amber-500/60 whitespace-nowrap"
+                  >
+                    Light Cards
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateActiveScreen((s) => ({
+                        ...s,
+                        widgets: s.widgets.map((w) => ({
+                          ...w,
+                          bgColor: '#0D131D',
+                          bgOpacity: 0.84,
+                          textColor: '#F8FAFC',
+                          borderOpacity: 0.3,
+                        })),
+                      }))
+                    }
+                    className="py-1.5 px-1.5 rounded text-[11px] font-medium border border-slate-300 dark:border-[#263042] bg-slate-100 dark:bg-[#121824] text-slate-800 dark:text-slate-200 hover:border-amber-500/60 whitespace-nowrap"
+                  >
+                    Dark Cards
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateActiveScreen((s) => ({
+                        ...s,
+                        widgets: s.widgets.map((w) => ({
+                          ...w,
+                          bgColor: '#0F172A',
+                          bgOpacity: 0.52,
+                          textColor: '#FFFFFF',
+                          borderOpacity: 0.42,
+                        })),
+                      }))
+                    }
+                    className="py-1.5 px-1.5 rounded text-[11px] font-medium border border-slate-300 dark:border-[#263042] bg-slate-100 dark:bg-[#121824] text-slate-800 dark:text-slate-200 hover:border-amber-500/60 whitespace-nowrap"
+                  >
+                    Glass
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -2127,10 +2324,19 @@ export function ScreenStudioView({
 
               {activeScreen.backgroundType === 'image' && (
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1">
-                    <ImageIcon className="w-3 h-3" />
-                    Darken Background ({Math.round(activeScreen.backgroundDim * 100)}%)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400 flex items-center gap-1">
+                      <ImageIcon className="w-3 h-3" />
+                      Darken Background ({Math.round(activeScreen.backgroundDim * 100)}%)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => updateActiveScreen((s) => ({...s, backgroundDim: 0}))}
+                      className="text-[10px] font-medium text-amber-600 dark:text-amber-400 hover:underline whitespace-nowrap"
+                    >
+                      Reset 0% Dim
+                    </button>
+                  </div>
                   <input
                     type="range"
                     min={0}

@@ -35,6 +35,31 @@ var PRESET_BACKGROUNDS = [
     id: "bg-tech",
     name: "Silicon Circuit",
     url: "/src/assets/images/lcd_theme_tech_1795346898367.jpg"
+  },
+  {
+    id: "bg-gta6",
+    name: "Vice Sunset Boulevard",
+    url: "/src/assets/images/theme_gta6.jpg"
+  },
+  {
+    id: "bg-rainforest",
+    name: "Emerald Rainforest",
+    url: "/src/assets/images/theme_rainforest.jpg"
+  },
+  {
+    id: "bg-beach",
+    name: "Tropical Turquoise Beach",
+    url: "/src/assets/images/theme_beach.jpg"
+  },
+  {
+    id: "bg-cyberpunk",
+    name: "Cyberpunk Neon City",
+    url: "/src/assets/images/theme_cyberpunk.jpg"
+  },
+  {
+    id: "bg-steampunk",
+    name: "Steampunk Brass Workshop",
+    url: "/src/assets/images/theme_steampunk.jpg"
   }
 ];
 var PREMADE_SCREENS = [
@@ -47,7 +72,7 @@ var PREMADE_SCREENS = [
     backgroundType: "image",
     backgroundColor: "#0B0E14",
     backgroundImage: PRESET_BACKGROUNDS[0].url,
-    backgroundDim: 0.45,
+    backgroundDim: 0.18,
     widgets: [
       {
         id: "w-ov-clock",
@@ -140,7 +165,7 @@ var PREMADE_SCREENS = [
     backgroundType: "image",
     backgroundColor: "#0B0E14",
     backgroundImage: PRESET_BACKGROUNDS[1].url,
-    backgroundDim: 0.5,
+    backgroundDim: 0.22,
     widgets: [
       {
         id: "w-dt-docker",
@@ -201,7 +226,7 @@ var PREMADE_SCREENS = [
     backgroundType: "image",
     backgroundColor: "#0B0E14",
     backgroundImage: PRESET_BACKGROUNDS[2].url,
-    backgroundDim: 0.42,
+    backgroundDim: 0.18,
     widgets: [
       {
         id: "w-ng-gpu-load",
@@ -375,7 +400,7 @@ var PREMADE_SCREENS = [
     backgroundType: "image",
     backgroundColor: "#0B0E14",
     backgroundImage: PRESET_BACKGROUNDS[5].url,
-    backgroundDim: 0.48,
+    backgroundDim: 0.2,
     themeId: "tech",
     widgets: [
       {
@@ -455,7 +480,7 @@ var PREMADE_SCREENS = [
     backgroundType: "image",
     backgroundColor: "#0B0E14",
     backgroundImage: PRESET_BACKGROUNDS[1].url,
-    backgroundDim: 0.45,
+    backgroundDim: 0.2,
     widgets: [
       {
         id: "w-dn-dockers",
@@ -534,7 +559,7 @@ var PREMADE_SCREENS = [
     backgroundType: "image",
     backgroundColor: "#1B1018",
     backgroundImage: PRESET_BACKGROUNDS[3].url,
-    backgroundDim: 0.35,
+    backgroundDim: 0.16,
     themeId: "hawaiian",
     widgets: [
       {
@@ -624,6 +649,104 @@ var PREMADE_SCREENS = [
         chartSmooth: true
       }
     ]
+  },
+  {
+    id: "scr-oem-bright-light",
+    name: "OEM Bright Light Overview",
+    enabled: true,
+    durationSec: 15,
+    transition: "fade",
+    backgroundType: "solid",
+    backgroundColor: "#F1F5F9",
+    backgroundDim: 0,
+    themeId: "light-oem",
+    widgets: [
+      {
+        id: "w-oem-clock",
+        type: "clock",
+        x: 16,
+        y: 16,
+        w: 300,
+        h: 168,
+        title: "System Clock",
+        accentColor: "#0284C7",
+        textColor: "#0F172A",
+        bgColor: "#FFFFFF",
+        bgOpacity: 0.96,
+        borderOpacity: 0.45,
+        fontScale: 1,
+        fontFamily: "display"
+      },
+      {
+        id: "w-oem-cpu",
+        type: "cpu_load",
+        x: 16,
+        y: 196,
+        w: 300,
+        h: 164,
+        title: "CPU Utilization",
+        accentColor: "#0284C7",
+        textColor: "#0F172A",
+        bgColor: "#FFFFFF",
+        bgOpacity: 0.96,
+        borderOpacity: 0.45,
+        fontScale: 1,
+        fontFamily: "display"
+      },
+      {
+        id: "w-oem-chart",
+        type: "apex_area",
+        x: 328,
+        y: 16,
+        w: 364,
+        h: 196,
+        title: "CPU & Memory Load",
+        accentColor: "#0284C7",
+        textColor: "#0F172A",
+        bgColor: "#FFFFFF",
+        bgOpacity: 0.96,
+        borderOpacity: 0.45,
+        fontScale: 1,
+        fontFamily: "display",
+        entityIds: ["server.cpu_percent", "server.ram_percent"],
+        chartVariant: "area",
+        chartSmooth: true
+      },
+      {
+        id: "w-oem-radial",
+        type: "apex_radial",
+        x: 704,
+        y: 16,
+        w: 240,
+        h: 196,
+        title: "Array Capacity",
+        accentColor: "#10B981",
+        textColor: "#0F172A",
+        bgColor: "#FFFFFF",
+        bgOpacity: 0.96,
+        borderOpacity: 0.45,
+        fontScale: 1,
+        fontFamily: "display",
+        entityId: "server.array_used_pct",
+        binding: "array_percent"
+      },
+      {
+        id: "w-oem-array",
+        type: "array_status",
+        x: 328,
+        y: 224,
+        w: 616,
+        h: 136,
+        title: "Array Status",
+        accentColor: "#10B981",
+        textColor: "#0F172A",
+        bgColor: "#FFFFFF",
+        bgOpacity: 0.96,
+        borderOpacity: 0.45,
+        fontScale: 1,
+        fontFamily: "display"
+      }
+    ]
   }
 ];
 var INITIAL_SCREENS = PREMADE_SCREENS.slice(0, 3);
@@ -640,11 +763,12 @@ var DEFAULT_CONFIG = {
   hardware: {
     devicePath: "/dev/ttyACM0",
     baudRate: 15e5,
-    brightness: 85,
+    brightness: 100,
+    luminanceBoost: 1.2,
     rotation: 0,
     autoPushEnabled: false,
-    pushIntervalSec: 2,
-    pollIntervalMs: 2500,
+    pushIntervalSec: 0.5,
+    pollIntervalMs: 1e3,
     sleepScheduleEnabled: false,
     sleepStart: "23:30",
     sleepEnd: "07:00",
@@ -661,7 +785,7 @@ var DEFAULT_CONFIG = {
     currentScreenId: INITIAL_SCREENS[0].id,
     currentScreenName: INITIAL_SCREENS[0].name,
     isSleeping: false,
-    effectiveBrightness: 85,
+    effectiveBrightness: 100,
     daemonState: "idle",
     lastError: null,
     screens: INITIAL_SCREENS
@@ -2493,6 +2617,7 @@ async function runSafeHardwareTest(params) {
 import fs3 from "node:fs";
 import path3 from "node:path";
 import { Resvg } from "@resvg/resvg-js";
+import { GifReader } from "omggif";
 var LCD_W = DISPLAY_WIDTH;
 var LCD_H = DISPLAY_HEIGHT;
 var MULTI_SERIES_PALETTE = ["#F59E0B", "#38BDF8", "#10B981", "#A78BFA", "#F43F5E", "#FB923C"];
@@ -2528,72 +2653,209 @@ function discoverFontFiles() {
   cachedFontFiles = found;
   return found;
 }
-var imageDataUriCache = /* @__PURE__ */ new Map();
-function resolveLocalImageDataUri(rawUrl) {
+var MAX_ANIMATED_GIF_FRAMES = 120;
+var imageMediaCache = /* @__PURE__ */ new Map();
+function decodeGifToPngFrames(gifBuffer, maxFrames = MAX_ANIMATED_GIF_FRAMES) {
+  try {
+    const reader = new GifReader(gifBuffer);
+    const frameCount = Math.min(maxFrames, reader.numFrames());
+    if (frameCount <= 0) return null;
+    const w = reader.width;
+    const h = reader.height;
+    if (w <= 0 || h <= 0 || w * h > 4e6) return null;
+    const pixelBytes = w * h * 4;
+    let composite = new Uint8Array(pixelBytes);
+    let prevSnapshot = new Uint8Array(pixelBytes);
+    const frames = [];
+    const delaysMs = [];
+    let totalDurationMs = 0;
+    for (let i = 0; i < frameCount; i++) {
+      const info = reader.frameInfo(i);
+      if (info.disposal === 3) {
+        prevSnapshot = new Uint8Array(composite);
+      }
+      const frameRgba = new Uint8Array(composite);
+      reader.decodeAndBlitFrameRGBA(i, frameRgba);
+      const pngBuf = encodePngRgba(frameRgba, w, h);
+      frames.push(`data:image/png;base64,${pngBuf.toString("base64")}`);
+      const rawDelayMs = (info.delay || 0) * 10;
+      const delayMs = Math.max(40, rawDelayMs < 20 ? 100 : rawDelayMs);
+      delaysMs.push(delayMs);
+      totalDurationMs += delayMs;
+      if (info.disposal === 2) {
+        const nextComposite = new Uint8Array(frameRgba);
+        const startY = Math.max(0, info.y);
+        const endY = Math.min(h, info.y + info.height);
+        const startX = Math.max(0, info.x);
+        const endX = Math.min(w, info.x + info.width);
+        for (let py = startY; py < endY; py++) {
+          const rowBase = py * w * 4;
+          for (let px = startX; px < endX; px++) {
+            const p = rowBase + px * 4;
+            nextComposite[p] = 0;
+            nextComposite[p + 1] = 0;
+            nextComposite[p + 2] = 0;
+            nextComposite[p + 3] = 0;
+          }
+        }
+        composite = nextComposite;
+      } else if (info.disposal === 3) {
+        composite = prevSnapshot;
+      } else {
+        composite = frameRgba;
+      }
+    }
+    return {
+      frames,
+      delaysMs,
+      totalDurationMs: Math.max(100, totalDurationMs)
+    };
+  } catch {
+    return null;
+  }
+}
+function pickAnimatedFrame(cached, now) {
+  if (cached.frames.length <= 1) return cached.frames[0] || "";
+  const elapsed = now.getTime() % Math.max(1, cached.totalDurationMs);
+  let acc = 0;
+  for (let i = 0; i < cached.frames.length; i++) {
+    acc += cached.delaysMs[i] ?? 100;
+    if (elapsed < acc) return cached.frames[i];
+  }
+  return cached.frames[cached.frames.length - 1];
+}
+function resolveDiskPathForMediaUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return null;
   const url = rawUrl.trim();
   if (!url) return null;
-  if (/^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,[a-z0-9+/=\s]+$/i.test(url)) {
-    return url;
-  }
-  let diskPath = null;
   const cwd = process.cwd();
   if (url.startsWith("/uploads/")) {
     const uploadsRoot = path3.resolve(cwd, "data", "uploads");
     const candidate = path3.resolve(uploadsRoot, path3.basename(url.split("?")[0]));
-    if (candidate.startsWith(uploadsRoot + path3.sep)) {
-      diskPath = candidate;
-    }
+    if (candidate.startsWith(uploadsRoot + path3.sep)) return candidate;
   } else if (url.startsWith("/src/assets/images/")) {
     const baseName = path3.basename(url.split("?")[0]);
     const assetsRoot = path3.resolve(cwd, "src", "assets", "images");
     const candidate = path3.resolve(assetsRoot, baseName);
     if (candidate.startsWith(assetsRoot + path3.sep) && fs3.existsSync(candidate)) {
-      diskPath = candidate;
-    } else {
-      const distAssetsRoot = path3.resolve(cwd, "dist", "assets");
-      if (fs3.existsSync(distAssetsRoot)) {
-        const parsed = path3.parse(baseName);
-        try {
-          const matched = fs3.readdirSync(distAssetsRoot).find(
-            (f) => f === baseName || f.startsWith(`${parsed.name}-`) && f.endsWith(parsed.ext)
-          );
-          if (matched) {
-            const distCandidate = path3.resolve(distAssetsRoot, matched);
-            if (distCandidate.startsWith(distAssetsRoot + path3.sep)) {
-              diskPath = distCandidate;
-            }
-          }
-        } catch {
+      return candidate;
+    }
+    const distAssetsRoot = path3.resolve(cwd, "dist", "assets");
+    if (fs3.existsSync(distAssetsRoot)) {
+      const parsed = path3.parse(baseName);
+      try {
+        const matched = fs3.readdirSync(distAssetsRoot).find(
+          (f) => f === baseName || f.startsWith(`${parsed.name}-`) && f.endsWith(parsed.ext)
+        );
+        if (matched) {
+          const distCandidate = path3.resolve(distAssetsRoot, matched);
+          if (distCandidate.startsWith(distAssetsRoot + path3.sep)) return distCandidate;
         }
+      } catch {
       }
     }
   } else if (url.startsWith("/assets/")) {
     const distAssetsRoot = path3.resolve(cwd, "dist", "assets");
     const candidate = path3.resolve(distAssetsRoot, path3.basename(url.split("?")[0]));
-    if (candidate.startsWith(distAssetsRoot + path3.sep)) {
-      diskPath = candidate;
-    }
+    if (candidate.startsWith(distAssetsRoot + path3.sep)) return candidate;
   }
-  if (!diskPath) return null;
+  return null;
+}
+function loadMediaEntry(diskPath) {
   try {
     const st = fs3.statSync(diskPath);
     if (!st.isFile() || st.size <= 0 || st.size > 16 * 1024 * 1024) return null;
-    const cached = imageDataUriCache.get(diskPath);
-    if (cached && cached.mtimeMs === st.mtimeMs) {
-      return cached.dataUri;
-    }
+    const cached = imageMediaCache.get(diskPath);
+    if (cached && cached.mtimeMs === st.mtimeMs) return cached;
     const ext = path3.extname(diskPath).toLowerCase();
     const mime = ext === ".png" ? "image/png" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : ext === ".avif" ? "image/avif" : null;
     if (!mime) return null;
-    const b64 = fs3.readFileSync(diskPath).toString("base64");
-    const dataUri = `data:${mime};base64,${b64}`;
-    if (imageDataUriCache.size > 64) imageDataUriCache.clear();
-    imageDataUriCache.set(diskPath, { mtimeMs: st.mtimeMs, dataUri });
-    return dataUri;
+    const fileBuf = fs3.readFileSync(diskPath);
+    let entry;
+    if (ext === ".gif") {
+      const decoded = decodeGifToPngFrames(fileBuf);
+      if (decoded && decoded.frames.length > 0) {
+        entry = { mtimeMs: st.mtimeMs, ...decoded };
+      } else {
+        entry = {
+          mtimeMs: st.mtimeMs,
+          frames: [`data:image/gif;base64,${fileBuf.toString("base64")}`],
+          delaysMs: [100],
+          totalDurationMs: 100
+        };
+      }
+    } else {
+      entry = {
+        mtimeMs: st.mtimeMs,
+        frames: [`data:${mime};base64,${fileBuf.toString("base64")}`],
+        delaysMs: [100],
+        totalDurationMs: 100
+      };
+    }
+    if (imageMediaCache.size > 48) imageMediaCache.clear();
+    imageMediaCache.set(diskPath, entry);
+    return entry;
   } catch {
     return null;
   }
+}
+function resolveLocalImageDataUri(rawUrl, now = /* @__PURE__ */ new Date()) {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  const url = rawUrl.trim();
+  if (!url) return null;
+  if (/^data:image\/gif;base64,[a-z0-9+/=\s]+$/i.test(url)) {
+    const cached = imageMediaCache.get(url);
+    if (cached) return pickAnimatedFrame(cached, now);
+    try {
+      const b64 = url.split(",")[1]?.replace(/\s+/g, "") || "";
+      const decoded = decodeGifToPngFrames(Buffer.from(b64, "base64"));
+      if (decoded && decoded.frames.length > 0) {
+        const entry2 = { mtimeMs: 0, ...decoded };
+        if (imageMediaCache.size > 48) imageMediaCache.clear();
+        imageMediaCache.set(url, entry2);
+        return pickAnimatedFrame(entry2, now);
+      }
+    } catch {
+    }
+    return url;
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp|avif);base64,[a-z0-9+/=\s]+$/i.test(url)) {
+    return url;
+  }
+  const diskPath = resolveDiskPathForMediaUrl(url);
+  if (!diskPath) return null;
+  const entry = loadMediaEntry(diskPath);
+  if (!entry) return null;
+  return pickAnimatedFrame(entry, now);
+}
+function screenHasAnimatedGif(screen, dockerIcons) {
+  if (!screen) return false;
+  const urls = [];
+  if (screen.backgroundType === "image" && screen.backgroundImage) {
+    urls.push(screen.backgroundImage);
+  }
+  for (const w of screen.widgets) {
+    if (w.imageUrl) urls.push(w.imageUrl);
+    if (w.bgImageUrl) urls.push(w.bgImageUrl);
+  }
+  if (dockerIcons) {
+    for (const val of Object.values(dockerIcons)) {
+      if (val) urls.push(val);
+    }
+  }
+  return urls.some((u) => {
+    const clean = u.trim();
+    if (!clean) return false;
+    if (/\.gif(\?|$)/i.test(clean) || /^data:image\/gif;base64,/i.test(clean)) {
+      const diskPath = resolveDiskPathForMediaUrl(clean);
+      if (diskPath) {
+        const entry = loadMediaEntry(diskPath);
+        return Boolean(entry && entry.frames.length > 1);
+      }
+      return true;
+    }
+    return false;
+  });
 }
 function escapeXml(raw) {
   return String(raw ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -2769,7 +3031,7 @@ function renderWidgetSvg(params) {
     `<defs><clipPath id="${clipId}"><rect x="${w.x}" y="${w.y}" width="${w.w}" height="${w.h}" rx="4" ry="4" /></clipPath></defs>`,
     `<g font-family="${fontFamily}" clip-path="url(#${clipId})">`
   ];
-  const bgImageData = resolveLocalImageDataUri(w.bgImageUrl);
+  const bgImageData = resolveLocalImageDataUri(w.bgImageUrl, now);
   if (bgImageData) {
     const par = w.bgImageFit === "contain" ? "xMidYMid meet" : "xMidYMid slice";
     const bgImgOp = Math.max(0, Math.min(1, w.bgImageOpacity ?? 1));
@@ -2791,7 +3053,7 @@ function renderWidgetSvg(params) {
         )}</text>`
       );
     } else {
-      const layerData = resolveLocalImageDataUri(w.imageUrl);
+      const layerData = resolveLocalImageDataUri(w.imageUrl, now);
       if (layerData) {
         const par = w.imageFit === "contain" ? "xMidYMid meet" : "xMidYMid slice";
         parts.push(
@@ -3045,7 +3307,7 @@ function renderWidgetSvg(params) {
     } else {
       running.slice(0, maxRows).forEach((c, idx) => {
         const ry = bodyY + itemSize + 4 + idx * rowStep;
-        const iconData = resolveLocalImageDataUri(dockerIcons[c.name]);
+        const iconData = resolveLocalImageDataUri(dockerIcons[c.name], now);
         const iconY = ry - iconSize + 3;
         if (iconData) {
           parts.push(
@@ -3451,7 +3713,7 @@ function buildScreenSvgDocument(params) {
     `<rect x="0" y="0" width="${canvasW}" height="${canvasH}" fill="${bgCol}" />`
   ];
   if (screen.backgroundType === "image" && screen.backgroundImage) {
-    const bgData = resolveLocalImageDataUri(screen.backgroundImage);
+    const bgData = resolveLocalImageDataUri(screen.backgroundImage, now);
     if (bgData) {
       bodyParts.push(
         `<image href="${bgData}" x="0" y="0" width="${canvasW}" height="${canvasH}" preserveAspectRatio="xMidYMid slice" />`
@@ -3498,6 +3760,32 @@ function rotatePortraitRgbaToPhysicalLcd(portraitBuf, rotation) {
   }
   return out;
 }
+var luminanceLutCache = /* @__PURE__ */ new Map();
+function applyLuminanceBoostRgba(rgba, luminanceBoost = 1) {
+  const boost = Number.isFinite(luminanceBoost) ? Math.max(1, Math.min(1.6, luminanceBoost)) : 1;
+  if (boost <= 1.01) return rgba;
+  const key = boost.toFixed(2);
+  let lut = luminanceLutCache.get(key);
+  if (!lut) {
+    lut = new Uint8Array(256);
+    const gammaInv = 1 / boost;
+    const gain = 1 + (boost - 1) * 0.14;
+    for (let v = 0; v < 256; v++) {
+      const norm = v / 255;
+      const lifted = Math.pow(norm, gammaInv) * gain;
+      lut[v] = Math.min(255, Math.max(0, Math.round(lifted * 255)));
+    }
+    luminanceLutCache.set(key, lut);
+  }
+  const out = Buffer.allocUnsafe(rgba.length);
+  for (let i = 0; i < rgba.length; i += 4) {
+    out[i] = lut[rgba[i]];
+    out[i + 1] = lut[rgba[i + 1]];
+    out[i + 2] = lut[rgba[i + 2]];
+    out[i + 3] = rgba[i + 3];
+  }
+  return out;
+}
 function renderScreenToRgbaBuffer(params) {
   if (params.blank) {
     const black = Buffer.alloc(LCD_W * LCD_H * 4);
@@ -3533,10 +3821,11 @@ function renderScreenToRgbaBuffer(params) {
   } else {
     physicalRgba = Buffer.from(rawPixels.buffer, rawPixels.byteOffset, rawPixels.byteLength);
   }
+  const boostedRgba = applyLuminanceBoostRgba(physicalRgba, params.luminanceBoost ?? 1);
   if (params.brightnessPercent !== void 0 && params.brightnessPercent < 100) {
-    return applyBrightnessScaleRgba(physicalRgba, params.brightnessPercent, LCD_W, LCD_H);
+    return applyBrightnessScaleRgba(boostedRgba, params.brightnessPercent, LCD_W, LCD_H);
   }
-  return physicalRgba;
+  return boostedRgba;
 }
 function renderScreenToPngBuffer(params) {
   const rgba = renderScreenToRgbaBuffer(params);
@@ -4357,9 +4646,10 @@ var ConfigPatchSchema = z.object({
     devicePath: z.string().max(260).optional(),
     baudRate: z.number().int().min(9600).max(4e6).optional(),
     brightness: z.number().min(1).max(100).optional(),
+    luminanceBoost: z.number().min(1).max(1.6).optional(),
     rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
     autoPushEnabled: z.boolean().optional(),
-    pushIntervalSec: z.number().min(1).max(3600).optional(),
+    pushIntervalSec: z.number().min(0.2).max(3600).optional(),
     pollIntervalMs: z.number().min(500).max(6e4).optional(),
     sleepScheduleEnabled: z.boolean().optional(),
     sleepStart: z.string().regex(/^\d{2}:\d{2}$/).optional(),
@@ -4451,7 +4741,8 @@ var TestCustomSchema = z.object({
 var DeployRequestSchema = z.object({
   screens: z.array(LcdScreenSchema).min(1).max(32).optional(),
   rgbaBase64: z.string().max(4 * 1024 * 1024).optional(),
-  activeScreenId: z.string().max(120).optional()
+  activeScreenId: z.string().max(120).optional(),
+  replaceAllScreens: z.boolean().optional()
 });
 var PushFrameRequestSchema = z.object({
   rgbaBase64: z.string().max(4 * 1024 * 1024).optional(),
@@ -6146,21 +6437,154 @@ function getSimulationTelemetry(haConnected) {
     ]
   };
 }
+var HA_STATES_TIMEOUT_MS = 8e3;
+var HA_STATES_MAX_BYTES = 24 * 1024 * 1024;
+function normalizeHomeAssistantBaseUrl(rawUrl) {
+  const trimmed = rawUrl.trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return trimmed;
+    }
+    let cleanPath = parsed.pathname.replace(/\/+$/, "");
+    cleanPath = cleanPath.replace(/\/api(?:\/states)?$/i, "");
+    cleanPath = cleanPath.replace(/\/lovelace(?:\/.*)?$/i, "");
+    parsed.pathname = cleanPath || "/";
+    parsed.search = "";
+    parsed.hash = "";
+    return parsed.toString().replace(/\/+$/, "");
+  } catch {
+    return trimmed.replace(/\/api(?:\/states)?$/i, "");
+  }
+}
+function trimHomeAssistantEntity(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const rec = raw;
+  if (typeof rec.entity_id !== "string" || !rec.entity_id.trim()) return null;
+  const attrs = rec.attributes && typeof rec.attributes === "object" ? rec.attributes : {};
+  return {
+    entity_id: rec.entity_id,
+    state: rec.state !== void 0 && rec.state !== null ? String(rec.state) : "unknown",
+    attributes: {
+      ...typeof attrs.friendly_name === "string" ? { friendly_name: attrs.friendly_name } : {},
+      ...typeof attrs.unit_of_measurement === "string" ? { unit_of_measurement: attrs.unit_of_measurement } : {},
+      ...typeof attrs.device_class === "string" ? { device_class: attrs.device_class } : {}
+    },
+    last_changed: typeof rec.last_changed === "string" ? rec.last_changed : ""
+  };
+}
+function formatHomeAssistantFetchError(err, rawUrl) {
+  const msg = err instanceof Error ? err.message : String(err);
+  let hostname = "";
+  try {
+    hostname = new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+  }
+  if (err instanceof Error && (err.name === "AbortError" || /abort/i.test(msg))) {
+    return "Home Assistant /api/states request timed out after 8s. Check network latency or host reachability.";
+  }
+  if (/byte limit/i.test(msg)) {
+    return "Home Assistant /api/states response exceeded the 24 MiB safety limit.";
+  }
+  if (/DNS resolution failed|DNS returned no addresses/i.test(msg)) {
+    if (hostname.endsWith(".local")) {
+      return `Could not resolve "${hostname}" inside Docker. Try your Home Assistant LAN IP (e.g. http://192.168.1.50:8123).`;
+    }
+    return msg;
+  }
+  if (/SSRF|blocked|scheme|Invalid URL|embedded credentials|hostname is missing/i.test(msg)) {
+    return msg;
+  }
+  return `Unable to reach Home Assistant${hostname ? ` (${hostname})` : ""}. Check URL, port, and container network access.`;
+}
 async function fetchHomeAssistantEntities(haEnabled, haUrl, haToken) {
-  if (haEnabled && haUrl && haToken) {
-    const base = haUrl.replace(/\/+$/, "");
-    const data = await fetchJsonWithTimeout(`${base}/api/states`, haToken);
-    if (Array.isArray(data)) {
+  if (!haEnabled) {
+    return { connected: false, entities: [], error: null };
+  }
+  if (!haUrl.trim()) {
+    return { connected: false, entities: [], error: "Home Assistant URL is empty." };
+  }
+  if (!haToken.trim()) {
+    return {
+      connected: false,
+      entities: [],
+      error: "Home Assistant Long-Lived Access Token is missing."
+    };
+  }
+  const base = normalizeHomeAssistantBaseUrl(haUrl);
+  const targetUrl = `${base}/api/states`;
+  try {
+    const res = await safeOutboundFetch(targetUrl, {
+      headers: {
+        Authorization: `Bearer ${haToken.trim()}`,
+        Accept: "application/json"
+      },
+      timeoutMs: HA_STATES_TIMEOUT_MS,
+      maxBytes: HA_STATES_MAX_BYTES
+    });
+    if (!res.ok) {
+      if (res.status === 401) {
+        return {
+          connected: false,
+          entities: [],
+          error: "Home Assistant rejected the Long-Lived Access Token (HTTP 401). Generate a new token in HA Profile -> Security."
+        };
+      }
+      if (res.status === 403) {
+        return {
+          connected: false,
+          entities: [],
+          error: "Home Assistant denied access (HTTP 403). Check HA trusted/IP ban settings (ip_ban_enabled) or reverse proxy."
+        };
+      }
+      if (res.status === 404) {
+        return {
+          connected: false,
+          entities: [],
+          error: "Home Assistant /api/states returned HTTP 404. Use the base URL without /api (e.g. http://192.168.1.50:8123) and ensure api: is active."
+        };
+      }
       return {
-        connected: true,
-        entities: data
+        connected: false,
+        entities: [],
+        error: `Home Assistant /api/states returned HTTP ${res.status}.`
       };
     }
+    let data;
+    try {
+      data = JSON.parse(res.bodyBuffer.toString("utf8"));
+    } catch {
+      return {
+        connected: false,
+        entities: [],
+        error: "Home Assistant returned non-JSON data instead of /api/states. Check the URL and port (typically :8123)."
+      };
+    }
+    if (!Array.isArray(data)) {
+      return {
+        connected: false,
+        entities: [],
+        error: "Home Assistant /api/states did not return an entity list array."
+      };
+    }
+    const entities = [];
+    for (const item of data) {
+      const trimmed = trimHomeAssistantEntity(item);
+      if (trimmed) entities.push(trimmed);
+    }
+    return {
+      connected: true,
+      entities,
+      error: null
+    };
+  } catch (err) {
+    return {
+      connected: false,
+      entities: [],
+      error: formatHomeAssistantFetchError(err, base)
+    };
   }
-  return {
-    connected: false,
-    entities: []
-  };
 }
 function getByJsonPath(obj, dotPath) {
   if (!dotPath) {
@@ -6215,32 +6639,52 @@ async function pollCustomConnections(connections) {
 var cachedIntegrationPoll = {
   updatedAt: 0,
   haConnected: false,
+  haError: null,
   haEntities: [],
   customConnections: []
 };
 var integrationPollTimer = null;
 var integrationPollInFlight = null;
+var integrationConfigEpoch = 0;
+function invalidateIntegrationsCache() {
+  integrationConfigEpoch += 1;
+  integrationPollInFlight = null;
+  cachedIntegrationPoll = {
+    ...cachedIntegrationPoll,
+    updatedAt: 0
+  };
+}
 async function refreshIntegrationsCache(cfg) {
-  if (integrationPollInFlight) return await integrationPollInFlight;
-  integrationPollInFlight = (async () => {
+  const epochAtStart = integrationConfigEpoch;
+  if (integrationPollInFlight && integrationPollInFlight.epoch === epochAtStart) {
+    return await integrationPollInFlight.promise;
+  }
+  const promise = (async () => {
     try {
       const { haEnabled, haUrl, haToken, customConnections } = cfg.integrations;
       const [haRes, polledCustom] = await Promise.all([
         fetchHomeAssistantEntities(haEnabled, haUrl, haToken),
         pollCustomConnections(customConnections)
       ]);
-      cachedIntegrationPoll = {
+      const next = {
         updatedAt: Date.now(),
         haConnected: haRes.connected,
+        haError: haRes.error,
         haEntities: haRes.entities,
         customConnections: polledCustom
       };
-      return cachedIntegrationPoll;
+      if (epochAtStart === integrationConfigEpoch) {
+        cachedIntegrationPoll = next;
+      }
+      return next;
     } finally {
-      integrationPollInFlight = null;
+      if (integrationPollInFlight?.epoch === epochAtStart) {
+        integrationPollInFlight = null;
+      }
     }
   })();
-  return await integrationPollInFlight;
+  integrationPollInFlight = { epoch: epochAtStart, promise };
+  return await promise;
 }
 async function getCachedOrRefreshIntegrations(cfg, maxAgeMs = 4500) {
   if (Date.now() - cachedIntegrationPoll.updatedAt < maxAgeMs && cachedIntegrationPoll.updatedAt > 0) {
@@ -6425,7 +6869,9 @@ var consecutiveErrors = 0;
 var prevSleepBlank = false;
 var prevArrayStopped = false;
 var prevEffectiveBrightness = null;
+var prevLuminanceBoost = null;
 var shuttingDown = false;
+var cachedDaemonTelemetry = null;
 var BACKOFF_STEPS_MS = [1e3, 2e3, 4e3, 8e3, 15e3, 3e4];
 function parseHhMm(hhmm) {
   const [h, m] = (hhmm || "00:00").split(":").map((n) => Number(n) || 0);
@@ -6509,21 +6955,42 @@ async function runHardwareDaemonTick(getConfig, onConfigPatch, overrideRgbaBase6
   );
   const effectiveBrightness = sleeping ? cfg.hardware.sleepMode === "dim" ? cfg.hardware.sleepDimPercent ?? 5 : 0 : cfg.hardware.brightness;
   const blankSleep = sleeping && (cfg.hardware.sleepMode ?? "off") === "off";
-  const integ = await getCachedOrRefreshIntegrations(cfg);
+  const pollTtlMs = Math.max(900, cfg.hardware.pollIntervalMs ?? 2500);
   const { sourceMode, agentEnabled, agentUrl, agentToken } = cfg.integrations;
-  const snapshot = await resolveTelemetry(
-    sourceMode,
-    agentEnabled,
-    agentUrl,
-    agentToken,
-    integ.haConnected
-  );
-  const exposedEntities = buildExposedEntities(
-    snapshot,
-    integ.haEntities,
-    integ.customConnections,
-    cfg.entityOverrides
-  );
+  const sourceKey = `${sourceMode}|${agentEnabled}|${agentUrl}`;
+  const telemetryCache = cachedDaemonTelemetry;
+  const needsTelemetryRefresh = !telemetryCache || telemetryCache.sourceKey !== sourceKey || nowMs - telemetryCache.fetchedAtMs >= pollTtlMs || Boolean(options?.forceFullRefresh);
+  let snapshot;
+  let exposedEntities;
+  let haEntities;
+  if (needsTelemetryRefresh) {
+    const integ = await getCachedOrRefreshIntegrations(cfg, Math.max(2500, pollTtlMs));
+    snapshot = await resolveTelemetry(
+      sourceMode,
+      agentEnabled,
+      agentUrl,
+      agentToken,
+      integ.haConnected
+    );
+    exposedEntities = buildExposedEntities(
+      snapshot,
+      integ.haEntities,
+      integ.customConnections,
+      cfg.entityOverrides
+    );
+    haEntities = integ.haEntities;
+    cachedDaemonTelemetry = {
+      fetchedAtMs: Date.now(),
+      sourceKey,
+      snapshot,
+      exposedEntities,
+      haEntities
+    };
+  } else {
+    snapshot = telemetryCache.snapshot;
+    exposedEntities = telemetryCache.exposedEntities;
+    haEntities = telemetryCache.haEntities;
+  }
   if (!overrideRgbaBase64 && !options?.skipPowerSleepEdge) {
     if (blankSleep) {
       if (!prevSleepBlank) {
@@ -6591,20 +7058,22 @@ async function runHardwareDaemonTick(getConfig, onConfigPatch, overrideRgbaBase6
       options = { ...options, forceFullRefresh: true };
     }
   }
-  const brightnessChanged = prevEffectiveBrightness !== null && prevEffectiveBrightness !== effectiveBrightness;
+  const luminanceBoost = cfg.hardware.luminanceBoost ?? 1.2;
+  const brightnessChanged = prevEffectiveBrightness !== null && prevEffectiveBrightness !== effectiveBrightness || prevLuminanceBoost !== null && Math.abs(prevLuminanceBoost - luminanceBoost) > 0.01;
   if (brightnessChanged) {
     resetFrameDiffCache();
   }
   const rgbaBuffer = overrideRgbaBase64 ? Buffer.from(overrideRgbaBase64, "base64") : renderScreenToRgbaBuffer({
     screen: activeScreen,
     telemetry: snapshot,
-    haEntities: integ.haEntities,
+    haEntities,
     exposedEntities,
     dockerIcons: cfg.dockerIcons,
     rotation: cfg.hardware.rotation,
     brightnessPercent: effectiveBrightness,
+    luminanceBoost,
     blank: false,
-    now: options?.now
+    now: options?.now ?? new Date(nowMs)
   });
   const meta = await pushHardwareFrame({
     rgbaBuffer,
@@ -6613,11 +7082,12 @@ async function runHardwareDaemonTick(getConfig, onConfigPatch, overrideRgbaBase6
     devicePath: cfg.hardware.devicePath,
     brightnessPercent: overrideRgbaBase64 ? effectiveBrightness : 100,
     // already scaled when server-rendered
-    brightnessKey: effectiveBrightness,
+    brightnessKey: effectiveBrightness * 100 + Math.round(luminanceBoost * 10),
     forceFullRefresh: Boolean(options?.forceFullRefresh || screenChanged || brightnessChanged),
     powerOff: false
   });
   prevEffectiveBrightness = effectiveBrightness;
+  prevLuminanceBoost = luminanceBoost;
   const nextDaemonState = sessionPushArmed && cfg.hardware.autoPushEnabled !== false ? "active" : "idle";
   consecutiveErrors = 0;
   runtimeState.consecutiveErrors = 0;
@@ -6670,13 +7140,31 @@ function startHardwareDaemon(getConfig, onConfigPatch) {
     runtimeState.sessionPushArmed = false;
     runtimeState.daemonState = "idle";
   }
+  let nextTargetMs = Date.now();
+  const resolveEffectiveIntervalMs = (cfg) => {
+    const rawSec = Number(cfg.hardware.pushIntervalSec);
+    const configuredMs = Math.max(200, Math.round((Number.isFinite(rawSec) && rawSec > 0 ? rawSec : 0.5) * 1e3));
+    const playlist = cfg.screens.filter((s) => s.enabled);
+    const active = playlist[Math.max(0, Math.min(playlist.length - 1, runtimeState.activeIndex))];
+    if (active && screenHasAnimatedGif(active, cfg.dockerIcons)) {
+      return Math.min(configuredMs, 250);
+    }
+    return configuredMs;
+  };
   const scheduleNext = () => {
     if (shuttingDown) return;
-    const baseMs = Math.max(1e3, (getConfig().hardware.pushIntervalSec || 2) * 1e3);
-    const delayMs = consecutiveErrors > 0 ? Math.max(
+    const cfgNow = getConfig();
+    const baseMs = resolveEffectiveIntervalMs(cfgNow);
+    const targetIntervalMs = consecutiveErrors > 0 ? Math.max(
       baseMs,
       BACKOFF_STEPS_MS[Math.min(BACKOFF_STEPS_MS.length - 1, consecutiveErrors - 1)]
     ) : baseMs;
+    const now = Date.now();
+    nextTargetMs += targetIntervalMs;
+    if (nextTargetMs < now - targetIntervalMs) {
+      nextTargetMs = now + targetIntervalMs;
+    }
+    const delayMs = Math.max(20, nextTargetMs - now);
     timerHandle = setTimeout(async () => {
       if (shuttingDown) return;
       const cfg = getConfig();
@@ -7202,11 +7690,11 @@ function generateUnraidCommunityAppsXml(port = 3e3) {
   <Privileged>false</Privileged>
   <Support>https://github.com/JoshC1994/AOOSTAR_SCREEN_CONTROL/issues</Support>
   <Project>https://github.com/JoshC1994/AOOSTAR_SCREEN_CONTROL</Project>
-  <Overview>Local-first Aoostar 960x376 USB LCD Studio and Exposed Entities engine for Unraid by JoshC1994. Docker-only Unraid deployment with authenticated API, SSRF/CSRF hardening, async diff-cached USB-UART streaming, and server-side SVG rendering.</Overview>
+  <Overview>Aster Design Studio \u2014 Local-first Aoostar 960x376 USB LCD Studio and Exposed Entities engine for Unraid by JoshC1994. Docker-only Unraid deployment with authenticated API, SSRF/CSRF hardening, sub-1s async diff-cached USB-UART streaming, and server-side rendering.</Overview>
   <Category>Tools:Utilities System:</Category>
   <WebUI>http://[IP]:[PORT:${port}]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/JoshC1994/AOOSTAR_SCREEN_CONTROL/main/templates/aoostar-display-studio.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/JoshC1994/AOOSTAR_SCREEN_CONTROL/main/icon.svg</Icon>
+  <Icon>https://raw.githubusercontent.com/JoshC1994/AOOSTAR_SCREEN_CONTROL/main/icon.png</Icon>
   <ExtraParams>--device=/dev/ttyACM0:/dev/ttyACM0 --group-add=20</ExtraParams>
   <Config Name="WebUI Port" Target="3000" Default="${port}" Mode="tcp" Description="Web interface port" Type="Port" Display="always" Required="true" Mask="false">${port}</Config>
   <Config Name="Config &amp; Custom Images" Target="/app/data" Default="/mnt/user/appdata/aoostar-display-studio" Mode="rw" Description="Persistent config (0600), hashed credentials (credentials.json, 0600), and uploaded raster/video media" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/aoostar-display-studio</Config>
@@ -7537,7 +8025,7 @@ function createStudioApp(options) {
     res.json({ ok: true });
   });
   app.get("/api/info", (_req, res) => {
-    res.json({ name: "Aoostar Display Studio", version: APP_VERSION });
+    res.json({ name: "Aster Design Studio", version: APP_VERSION });
   });
   app.get("/api/config", (_req, res) => {
     res.json(maskConfigForClient(currentConfig));
@@ -7554,6 +8042,7 @@ function createStudioApp(options) {
     const body = parsed.data;
     const prevHw = currentConfig.hardware;
     const prevDeployedScreenId = currentConfig.hardwareDeploy.currentScreenId;
+    const prevEnabledIds = currentConfig.screens.filter((s) => s.enabled).map((s) => s.id).join(",");
     currentConfig = mergeIncomingConfig(currentConfig, body);
     if (body.hardware && typeof body.hardware.serialWritesEnabled === "boolean") {
       if (isSerialWritesEnvLocked()) {
@@ -7562,12 +8051,14 @@ function createStudioApp(options) {
       setConfigSerialWritesEnabled(Boolean(currentConfig.hardware.serialWritesEnabled));
     }
     const hwVisualChanged = Boolean(
-      body.hardware && (currentConfig.hardware.brightness !== prevHw.brightness || currentConfig.hardware.rotation !== prevHw.rotation || currentConfig.hardware.devicePath !== prevHw.devicePath || currentConfig.hardware.sleepScheduleEnabled !== prevHw.sleepScheduleEnabled || currentConfig.hardware.sleepStart !== prevHw.sleepStart || currentConfig.hardware.sleepEnd !== prevHw.sleepEnd || currentConfig.hardware.sleepMode !== prevHw.sleepMode || currentConfig.hardware.sleepDimPercent !== prevHw.sleepDimPercent)
+      body.hardware && (currentConfig.hardware.brightness !== prevHw.brightness || (currentConfig.hardware.luminanceBoost ?? 1.2) !== (prevHw.luminanceBoost ?? 1.2) || currentConfig.hardware.rotation !== prevHw.rotation || currentConfig.hardware.devicePath !== prevHw.devicePath || currentConfig.hardware.sleepScheduleEnabled !== prevHw.sleepScheduleEnabled || currentConfig.hardware.sleepStart !== prevHw.sleepStart || currentConfig.hardware.sleepEnd !== prevHw.sleepEnd || currentConfig.hardware.sleepMode !== prevHw.sleepMode || currentConfig.hardware.sleepDimPercent !== prevHw.sleepDimPercent)
     );
     if (hwVisualChanged) {
       resetFrameDiffCache();
     }
     const enabledPlaylist = currentConfig.screens.filter((s) => s.enabled);
+    const nextEnabledIds = enabledPlaylist.map((s) => s.id).join(",");
+    const playlistChanged = Array.isArray(body.screens) && prevEnabledIds !== nextEnabledIds;
     if (Array.isArray(body.screens)) {
       const nextIndex = Math.max(
         0,
@@ -7581,15 +8072,19 @@ function createStudioApp(options) {
         activeIndex: nextIndex,
         currentScreenId: enabledPlaylist[nextIndex]?.id ?? null,
         currentScreenName: enabledPlaylist[nextIndex]?.name ?? null,
-        screens: structuredClone(enabledPlaylist)
+        screens: structuredClone(enabledPlaylist),
+        ...enabledPlaylist.length === 0 ? { deployed: false, daemonState: "idle" } : {}
       };
+      if (enabledPlaylist.length === 0) {
+        armSessionPush(false);
+      }
     }
     let triggerDaemonTick = false;
     const autoPushTurnedOn = Boolean(body.hardware && typeof body.hardware.autoPushEnabled === "boolean") && currentConfig.hardware.autoPushEnabled && !prevHw.autoPushEnabled;
     const autoPushTurnedOff = Boolean(body.hardware && typeof body.hardware.autoPushEnabled === "boolean") && !currentConfig.hardware.autoPushEnabled && prevHw.autoPushEnabled;
     if (autoPushTurnedOn) {
-      if (isSerialWritesActive() && !isEmergencyStopped()) {
-        const targetScreens = enabledPlaylist.length > 0 ? enabledPlaylist : currentConfig.screens;
+      if (isSerialWritesActive() && !isEmergencyStopped() && enabledPlaylist.length > 0) {
+        const targetScreens = enabledPlaylist;
         const startIdx = Math.max(
           0,
           Math.min(
@@ -7620,13 +8115,16 @@ function createStudioApp(options) {
         ...currentConfig.hardwareDeploy,
         daemonState: "idle"
       };
-    } else if (Array.isArray(body.screens) && prevDeployedScreenId && !enabledPlaylist.some((s) => s.id === prevDeployedScreenId) && isSessionPushArmed() && isSerialWritesActive() && !isEmergencyStopped()) {
-      resetDaemonRotation(0);
+    } else if (enabledPlaylist.length > 0 && (playlistChanged || Array.isArray(body.screens) && prevDeployedScreenId && !enabledPlaylist.some((s) => s.id === prevDeployedScreenId)) && isSessionPushArmed() && isSerialWritesActive() && !isEmergencyStopped() && currentConfig.hardware.autoPushEnabled) {
+      const nextIdx = prevDeployedScreenId && enabledPlaylist.some((s) => s.id === prevDeployedScreenId) ? enabledPlaylist.findIndex((s) => s.id === prevDeployedScreenId) : 0;
+      resetDaemonRotation(Math.max(0, nextIdx));
+      resetFrameDiffCache();
       triggerDaemonTick = true;
-    } else if (hwVisualChanged && isSessionPushArmed() && isSerialWritesActive() && !isEmergencyStopped() && currentConfig.hardware.autoPushEnabled) {
+    } else if (hwVisualChanged && enabledPlaylist.length > 0 && isSessionPushArmed() && isSerialWritesActive() && !isEmergencyStopped() && currentConfig.hardware.autoPushEnabled) {
       triggerDaemonTick = true;
     }
     if (body.integrations) {
+      invalidateIntegrationsCache();
       void refreshIntegrationsCache(currentConfig).catch(() => {
       });
     }
@@ -7912,9 +8410,10 @@ function createStudioApp(options) {
     saveConfig(currentConfig);
     res.json({ ok: true });
   });
-  app.get("/api/telemetry", async (_req, res) => {
+  app.get("/api/telemetry", async (req, res) => {
     const { sourceMode, agentEnabled, agentUrl, agentToken } = currentConfig.integrations;
-    const integ = await getCachedOrRefreshIntegrations(currentConfig);
+    const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+    const integ = forceRefresh ? await refreshIntegrationsCache(currentConfig) : await getCachedOrRefreshIntegrations(currentConfig);
     const snapshot = await resolveTelemetry(
       sourceMode,
       agentEnabled,
@@ -7936,6 +8435,7 @@ function createStudioApp(options) {
     res.json({
       snapshot,
       haConnected: integ.haConnected,
+      haError: integ.haError,
       haEntities: integ.haEntities,
       exposedEntities,
       customConnections: maskedCustom
@@ -7983,23 +8483,39 @@ function createStudioApp(options) {
       res.status(400).json({ ok: false, message: "Home Assistant URL is required." });
       return;
     }
-    const tokenToUse = parsed.data.haToken?.trim() || currentConfig.integrations.haToken;
+    const tokenToUse = (parsed.data.haToken?.trim() || currentConfig.integrations.haToken || "").trim();
     if (!tokenToUse) {
       res.status(400).json({ ok: false, message: "Home Assistant Long-Lived Token is required." });
       return;
     }
-    const targetUrl = `${parsed.data.haUrl.replace(/\/+$/, "")}/api/`;
+    const baseUrl = normalizeHomeAssistantBaseUrl(parsed.data.haUrl);
     try {
-      const r = await safeOutboundFetch(targetUrl, {
+      const apiCheck = await safeOutboundFetch(`${baseUrl}/api/`, {
         headers: { Authorization: `Bearer ${tokenToUse}`, Accept: "application/json" },
-        timeoutMs: 2500,
+        timeoutMs: 4e3,
         maxBytes: DEFAULT_UPSTREAM_MAX_BYTES
       });
-      if (!r.ok) {
-        res.json({ ok: false, status: r.status, message: `Home Assistant responded with HTTP ${r.status}` });
+      if (!apiCheck.ok) {
+        const hint = apiCheck.status === 401 ? "Home Assistant rejected the Long-Lived Access Token (HTTP 401)." : apiCheck.status === 403 ? "Home Assistant denied access (HTTP 403). Check ip_ban_enabled or reverse proxy." : `Home Assistant responded with HTTP ${apiCheck.status}.`;
+        res.json({ ok: false, status: apiCheck.status, message: hint });
         return;
       }
-      res.json({ ok: true, status: r.status, message: "Connected to Home Assistant API" });
+      const statesResult = await fetchHomeAssistantEntities(true, baseUrl, tokenToUse);
+      if (!statesResult.connected) {
+        res.json({
+          ok: false,
+          status: 502,
+          message: statesResult.error || "Home Assistant /api/ is reachable, but /api/states could not be loaded."
+        });
+        return;
+      }
+      const count = statesResult.entities.length;
+      res.json({
+        ok: true,
+        status: apiCheck.status,
+        entityCount: count,
+        message: `Connected to Home Assistant (${count} ${count === 1 ? "entity" : "entities"} detected)`
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Unable to reach Home Assistant";
       const status = msg.includes("SSRF") || msg.includes("blocked") || msg.includes("scheme") ? 403 : 502;
@@ -8144,6 +8660,7 @@ function createStudioApp(options) {
         dockerIcons: currentConfig.dockerIcons,
         rotation: currentConfig.hardware.rotation,
         brightnessPercent: currentConfig.hardware.brightness,
+        luminanceBoost: currentConfig.hardware.luminanceBoost ?? 1.2,
         blank: false
       });
       res.setHeader("Content-Type", "image/png");
@@ -8184,6 +8701,7 @@ function createStudioApp(options) {
           dockerIcons: currentConfig.dockerIcons,
           rotation: currentConfig.hardware.rotation,
           brightnessPercent: currentConfig.hardware.brightness,
+          luminanceBoost: currentConfig.hardware.luminanceBoost ?? 1.2,
           blank: false
         });
       }
@@ -8413,21 +8931,45 @@ function createStudioApp(options) {
       res.status(400).json({ error: "Invalid deploy payload." });
       return;
     }
-    const { screens, activeScreenId } = parsed.data;
+    const { screens, activeScreenId, replaceAllScreens } = parsed.data;
     if (Array.isArray(screens) && screens.length > 0) {
-      const incomingById = new Map(screens.map((s) => [s.id, s]));
-      const mergedScreens = currentConfig.screens.map((s) => incomingById.get(s.id) ?? s);
-      for (const s of screens) {
-        if (!mergedScreens.some((existing) => existing.id === s.id)) {
-          mergedScreens.push(s);
+      if (replaceAllScreens) {
+        currentConfig.screens = structuredClone(screens);
+      } else {
+        const incomingById = new Map(screens.map((s) => [s.id, s]));
+        const mergedScreens = currentConfig.screens.map((s) => incomingById.get(s.id) ?? s);
+        for (const s of screens) {
+          if (!mergedScreens.some((existing) => existing.id === s.id)) {
+            mergedScreens.push(s);
+          }
         }
+        currentConfig.screens = mergedScreens;
       }
-      currentConfig.screens = mergedScreens;
     }
     const enabledPlaylist = currentConfig.screens.filter((s) => s.enabled);
-    const targetScreens = enabledPlaylist.length > 0 ? enabledPlaylist : currentConfig.screens;
+    if (enabledPlaylist.length === 0) {
+      armSessionPush(false);
+      currentConfig.hardware.autoPushEnabled = false;
+      currentConfig.hardwareDeploy = {
+        ...currentConfig.hardwareDeploy,
+        deployed: false,
+        activeIndex: 0,
+        currentScreenId: null,
+        currentScreenName: null,
+        daemonState: "idle",
+        screens: []
+      };
+      saveConfig(currentConfig);
+      res.status(400).json({
+        error: "All screens are paused \u2014 activate at least one screen before pushing.",
+        hardwareDeploy: currentConfig.hardwareDeploy
+      });
+      return;
+    }
+    const targetScreens = enabledPlaylist;
     const startIndex = activeScreenId ? Math.max(0, targetScreens.findIndex((s) => s.id === activeScreenId)) : 0;
     if (!isSerialWritesActive()) {
+      saveConfig(currentConfig);
       res.status(403).json({
         error: "Serial writes are disabled. Validate packets via Diagnostics -> Dry run first, then set AOOSTAR_ENABLE_SERIAL_WRITES=true or unlock serial writes in Settings.",
         meta: getLastFrameMeta(),
@@ -8512,6 +9054,7 @@ function createStudioApp(options) {
         currentConfig.entityOverrides
       );
       const brightness = currentConfig.hardware.brightness;
+      const luminanceBoost = currentConfig.hardware.luminanceBoost ?? 1.2;
       const rgbaBuffer = renderScreenToRgbaBuffer({
         screen: scr,
         telemetry: snapshot,
@@ -8520,6 +9063,7 @@ function createStudioApp(options) {
         dockerIcons: currentConfig.dockerIcons,
         rotation: currentConfig.hardware.rotation,
         brightnessPercent: brightness,
+        luminanceBoost,
         blank: false
       });
       const meta = await pushHardwareFrame({
@@ -8529,7 +9073,7 @@ function createStudioApp(options) {
         devicePath: currentConfig.hardware.devicePath,
         brightnessPercent: 100,
         // already applied in unified server-side renderer
-        brightnessKey: brightness
+        brightnessKey: brightness * 100 + Math.round(luminanceBoost * 10)
       });
       res.json(meta);
     } catch (err) {
@@ -8600,7 +9144,7 @@ async function bootstrap() {
     app.use(vite.middlewares);
   }
   const server = app.listen(port, bindHost, () => {
-    console.log(`Aoostar Display Studio v${APP_VERSION} listening on http://${bindHost}:${port}`);
+    console.log(`Aster Design Studio v${APP_VERSION} listening on http://${bindHost}:${port}`);
     const detected = scanUsbSerialDevices();
     const bin = detectAsterctlBinary();
     const aoostar = detected.find((d) => d.isAoostarMatch);
