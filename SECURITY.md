@@ -29,4 +29,4 @@
 
 ## Reporting a Vulnerability
 
-Please open a private security advisory or issue at `https://github.com/JoshC1994/AOOSTAR_SCREEN_CONTROL/security`.
+Please open a private security advisory or issue at `https://github.com/JoshC1994/Aster-DesignStudio/security`.

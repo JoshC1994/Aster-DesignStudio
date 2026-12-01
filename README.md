@@ -12,8 +12,8 @@ Open-source, local-first Dockerized telemetry monitor and **960×376 secondary U
 ![Platform](https://img.shields.io/badge/Docker-Unraid%20%7C%20TrueNAS%20SCALE%20%7C%20HexOS%20%7C%20Linux-2496ED?style=flat-square&logo=docker&logoColor=white)
 ![Hardware](https://img.shields.io/badge/Aoostar%20LCD-960x376%200416%3A90A1-F59E0B?style=flat-square)
 
-Repository: `https://github.com/JoshC1994/AOOSTAR_SCREEN_CONTROL`  
-Container Image: `ghcr.io/joshc1994/aoostar_screen_control:latest`
+Repository: `https://github.com/JoshC1994/Aster-DesignStudio`  
+Container Image: `ghcr.io/joshc1994/aster-designstudio:latest`
 
 ![Aster Design Studio Hardware Display Showcase](./docs/nas_lcd_showcase.jpg)
 
@@ -81,42 +81,54 @@ Cleanly separated sections for **Screens & Rotation**, **Entities & Connections*
 
 ## How to Install
 
-### Option 1: Unraid (Community Applications / Docker Template)
+> **Container Image:** `ghcr.io/joshc1994/aster-designstudio:latest`  
+> **Repository:** `https://github.com/JoshC1994/Aster-DesignStudio`
 
-1. In Unraid **Docker** -> **Add Container** (or Community Applications via `templates/aoostar-display-studio.xml`):
-   - **Repository**: `ghcr.io/joshc1994/aoostar_screen_control:latest`
-   - **WebUI Port**: `3000` -> `3000`
-   - **Appdata**: `/mnt/user/appdata/aoostar-display-studio` -> `/app/data`
-   - **Extra Parameters (included automatically by template)**: `--device=/dev/ttyACM0:/dev/ttyACM0 --group-add=20`
-   - **Read-Only Host Mounts**:
-     - `/sys/class/hwmon` -> `/sys/class/hwmon` (`ro`)
-     - `/var/local/emhttp` -> `/var/local/emhttp` (`ro`, Unraid array stats)
-     - `/var/run/docker.sock` -> `/var/run/docker.sock` (`ro`, optional; or use Docker Socket Proxy)
-     - Optional for native Unraid VM list & container update flags: `/etc/libvirt/qemu` -> `/host/etc/libvirt/qemu` (`ro`) and `/var/lib/docker/unraid-update-status.json` -> `/host/var/lib/docker/unraid-update-status.json` (`ro`)
-2. Start the container—no manual host `chown` or `--user` overrides needed (`docker-entrypoint.sh` repairs `/app/data` ownership and serial group access automatically before dropping to non-root via `gosu`).
-3. Optional overrides: set `AOOSTAR_UID` / `AOOSTAR_GID` (defaults `1000` / `1000`, `0` is rejected) if you want custom file ownership.
+### Option 1: Unraid OS (Template XML or Docker UI)
 
-### Option 2: TrueNAS SCALE & HexOS (Custom App / Docker Compose)
+#### Method A — Using the Unraid XML Template (Recommended)
+1. Download or copy [`templates/aoostar-display-studio.xml`](https://raw.githubusercontent.com/JoshC1994/Aster-DesignStudio/main/templates/aoostar-display-studio.xml) into `/boot/config/plugins/dockerMan/templates-user/my-aster-designstudio.xml` on your Unraid flash drive (or load it from Community Applications when indexed).
+   ```bash
+   mkdir -p /boot/config/plugins/dockerMan/templates-user
+   curl -fsSL https://raw.githubusercontent.com/JoshC1994/Aster-DesignStudio/main/templates/aoostar-display-studio.xml \
+     -o /boot/config/plugins/dockerMan/templates-user/my-aster-designstudio.xml
+   ```
+2. In the Unraid WebUI, open **Docker -> Add Container**, choose **`aoostar-display-studio`** from **Select a template**, verify paths/ports, and click **Apply**.
 
-1. Deploy `ghcr.io/joshc1994/aoostar_screen_control:latest` as a **Custom App** (or TrueNAS Docker Compose stack) on port `3000`:
-   - **Device Passthrough**: `/dev/ttyACM0` -> `/dev/ttyACM0` (plus supplementary group `20` / `dialout` if needed)
-   - **Storage**: Host path (e.g., `/mnt/<pool>/apps/aoostar-display-studio/data`) -> `/app/data` (`rw`)
-   - **Read-Only Host Mounts**:
-     - `/sys/class/hwmon` -> `/sys/class/hwmon` (`ro`)
-     - `/etc/os-release` -> `/host/etc/os-release` (`ro`, enables automatic TrueNAS / HexOS OS labeling)
-     - `/var/run/docker.sock` -> `/var/run/docker.sock` (`ro`, optional for running container metrics)
-2. In TrueNAS SCALE or HexOS, create an API Key under **Settings -> API Keys**.
-3. In **Aster Design Studio**, open **Entities -> + Add Connection -> TrueNAS SCALE / HexOS** (or **Settings -> Entities & Connections**), enter your NAS URL and API Key, click **Test Connection**, and save.
-   - Pulls native ZFS pools (`zfs.pool.*`), OpenZFS ARC hit ratio (`zfs.arc_hit_ratio`, `zfs.arc_size_gb`), drive temperatures, Apps/Containers (`nas.apps_running`), VMs (`nas.vms_running`), active scrubs/resilvers, and NAS alerts (`nas.alerts_count`).
-   - Add the built-in **TrueNAS / HexOS ZFS Pool** template from **Screens -> + Add Screen -> Templates**.
+#### Method B — Manual Unraid Docker UI Setup
+In **Docker -> Add Container**, fill in:
+- **Name**: `aster-designstudio`
+- **Repository**: `ghcr.io/joshc1994/aster-designstudio:latest`
+- **Network Type**: `bridge`
+- **Extra Parameters**: `--device=/dev/ttyACM0:/dev/ttyACM0 --group-add=20` *(add `--device=/dev/dri:/dev/dri` for Intel/AMD GPU telemetry)*
+- **Port**: Host `3000` -> Container `3000` (`TCP`)
+- **Paths**:
+  - `/mnt/user/appdata/aster-designstudio` -> `/app/data` (`Read/Write`)
+  - `/sys/class/hwmon` -> `/sys/class/hwmon` (`Read Only`)
+  - `/var/local/emhttp` -> `/var/local/emhttp` (`Read Only`, Unraid array & parity stats)
+  - `/var/run/docker.sock` -> `/var/run/docker.sock` (`Read Only`, optional for live containers; or use a socket proxy)
+  - *Optional (for Unraid VMs & Docker update-ready badges)*:
+    - `/etc/libvirt/qemu` -> `/host/etc/libvirt/qemu` (`Read Only`)
+    - `/var/lib/docker/unraid-update-status.json` -> `/host/var/lib/docker/unraid-update-status.json` (`Read Only`)
+- **Variables**:
+  - `AOOSTAR_ENABLE_SERIAL_WRITES` = `false` *(change to `true` after testing Dry Run in Diagnostics)*
+  - `AOOSTAR_UID` = `1000`, `AOOSTAR_GID` = `1000` *(optional; `docker-entrypoint.sh` automatically repairs `/app/data` permissions and USB serial group access before dropping privileges via `gosu`)*
 
-### Option 3: Generic Linux / Docker Compose
+---
+
+### Option 2: TrueNAS SCALE & HexOS
+
+TrueNAS SCALE (24.10 Electric Eel+ with Docker Apps) and HexOS both run on TrueNAS's Docker engine and REST API v2.0.
+
+#### Method A — TrueNAS SCALE 24.10+ ("Install via YAML" Custom App)
+1. In the TrueNAS UI, go to **Apps -> Discover Apps -> Three-dot menu (`⋮`) -> Install via YAML**.
+2. Set App Name (e.g. `aster-designstudio`) and paste:
 
 ```yaml
 services:
-  aoostar-display-studio:
-    image: ghcr.io/joshc1994/aoostar_screen_control:latest
-    container_name: aoostar-display-studio
+  aster-designstudio:
+    image: ghcr.io/joshc1994/aster-designstudio:latest
+    container_name: aster-designstudio
     restart: unless-stopped
     ports:
       - "3000:3000"
@@ -124,6 +136,61 @@ services:
       - "20"
     devices:
       - /dev/ttyACM0:/dev/ttyACM0
+      # Optional: pass through iGPU/GPU for live GPU metrics
+      # - /dev/dri:/dev/dri
+    environment:
+      - AOOSTAR_BIND=0.0.0.0
+      - AOOSTAR_UID=1000
+      - AOOSTAR_GID=1000
+      - AOOSTAR_ENABLE_SERIAL_WRITES=false # Set true after Dry Run validation
+    volumes:
+      - /mnt/<YOUR_POOL>/apps/aster-designstudio/data:/app/data
+      - /etc/os-release:/host/etc/os-release:ro
+      - /sys/class/hwmon:/sys/class/hwmon:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+```
+*(Replace `<YOUR_POOL>` with your ZFS pool name and create `/mnt/<YOUR_POOL>/apps/aster-designstudio/data` beforehand.)*
+
+#### Method B — Custom App UI Form (TrueNAS SCALE / HexOS)
+If configuring via **Discover Apps -> Custom App**:
+- **Image Repository**: `ghcr.io/joshc1994/aster-designstudio` | **Tag**: `latest`
+- **Port Forwarding**: Container `3000` -> Host `3000` (`TCP`)
+- **Storage (Host Path)**:
+  - Host `/mnt/<YOUR_POOL>/apps/aster-designstudio/data` -> Container `/app/data`
+  - Host `/etc/os-release` -> Container `/host/etc/os-release` (`Read Only`)
+  - Host `/sys/class/hwmon` -> Container `/sys/class/hwmon` (`Read Only`)
+  - Host `/var/run/docker.sock` -> Container `/var/run/docker.sock` (`Read Only`, optional)
+- **Devices**: Host `/dev/ttyACM0` -> Container `/dev/ttyACM0`
+- **Environment Variables**: `AOOSTAR_BIND=0.0.0.0`, `AOOSTAR_UID=1000`, `AOOSTAR_GID=1000`, `AOOSTAR_ENABLE_SERIAL_WRITES=false`
+
+#### Connecting TrueNAS SCALE / HexOS Native Telemetry
+1. In TrueNAS SCALE or HexOS, open **Settings -> API Keys** and generate a new API key.
+2. In **Aster Design Studio**, go to **Entities -> + Add Connection -> TrueNAS SCALE / HexOS** (or **Settings -> Entities & Connections**).
+3. Enter your NAS LAN URL (use `http://` unless TLS has a trusted certificate), paste your API Key, click **Test Connection**, and save.
+   - Automatically populates ZFS pools (`zfs.pool.*`), OpenZFS ARC hit ratio (`zfs.arc_hit_ratio`, `zfs.arc_size_gb`), drive temperatures, Apps/Containers (`nas.apps_running`), VMs (`nas.vms_running`), scrubs/resilvers, and NAS alerts (`nas.alerts_count`).
+   - Add the built-in **TrueNAS / HexOS ZFS Pool** template under **Screens -> + Add Screen -> Templates**.
+
+---
+
+### Option 3: Generic Linux / Docker Compose & CLI
+
+#### Docker Compose
+Save as `docker-compose.yml` and run `docker compose up -d`:
+
+```yaml
+services:
+  aster-designstudio:
+    image: ghcr.io/joshc1994/aster-designstudio:latest
+    container_name: aster-designstudio
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    group_add:
+      - "20"
+    devices:
+      - /dev/ttyACM0:/dev/ttyACM0
+      # Optional: Intel/AMD GPU telemetry
+      # - /dev/dri:/dev/dri
     environment:
       - AOOSTAR_BIND=0.0.0.0
       - AOOSTAR_UID=1000
@@ -134,9 +201,48 @@ services:
       - /etc/os-release:/host/etc/os-release:ro
       - /sys/class/hwmon:/sys/class/hwmon:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Optional: KVM/libvirt VM XML discovery
+      # - /etc/libvirt/qemu:/host/etc/libvirt/qemu:ro
 ```
 
-> **Note:** Mount `/var/local/emhttp:/var/local/emhttp:ro` only on Unraid hosts, and map `--device=/dev/dri` if using Intel/AMD GPU telemetry.
+#### Docker CLI (`docker run`)
+```bash
+docker run -d \
+  --name aster-designstudio \
+  --restart unless-stopped \
+  -p 3000:3000 \
+  --group-add 20 \
+  --device /dev/ttyACM0:/dev/ttyACM0 \
+  -e AOOSTAR_BIND=0.0.0.0 \
+  -e AOOSTAR_UID=1000 \
+  -e AOOSTAR_GID=1000 \
+  -e AOOSTAR_ENABLE_SERIAL_WRITES=false \
+  -v $(pwd)/appdata:/app/data \
+  -v /etc/os-release:/host/etc/os-release:ro \
+  -v /sys/class/hwmon:/sys/class/hwmon:ro \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  ghcr.io/joshc1994/aster-designstudio:latest
+```
+
+> **Note:** Check `stat -c '%g' /dev/ttyACM0` on your host if your distribution uses a group ID other than `20` (`dialout`), and pass `--group-add <GID>` (or install the udev rule below).
+
+---
+
+### Option 4: Build & Run From Source
+
+```bash
+git clone https://github.com/JoshC1994/Aster-DesignStudio.git
+cd Aster-DesignStudio
+
+# Build and run locally in Docker
+docker build -t aster-designstudio .
+docker compose up -d
+
+# Or run natively with Node.js 22+
+npm install
+npm run build
+npm start
+```
 
 ---
 

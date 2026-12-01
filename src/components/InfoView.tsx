@@ -91,12 +91,12 @@ export function InfoView({onOpenGuide, uiTheme, onChangeUiTheme}: InfoViewProps)
             <div className="text-slate-500 dark:text-slate-400">Created &amp; Maintained By</div>
             <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               <a
-                href="https://github.com/JoshC1994/AOOSTAR_SCREEN_CONTROL"
+                href="https://github.com/JoshC1994/Aster-DesignStudio"
                 target="_blank"
                 rel="noreferrer"
                 className="hover:text-amber-600 dark:hover:text-amber-400 transition-colors"
               >
-                JoshC1994 · AOOSTAR_SCREEN_CONTROL
+                JoshC1994 · Aster-DesignStudio
               </a>
             </div>
             <p className="text-slate-600 dark:text-slate-400 leading-relaxed">

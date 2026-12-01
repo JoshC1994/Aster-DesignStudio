@@ -2,19 +2,19 @@ export function generateUnraidCommunityAppsXml(port = 3000): string {
   return `<?xml version="1.0"?>
 <Container version="2">
   <Name>aoostar-display-studio</Name>
-  <Repository>ghcr.io/joshc1994/aoostar_screen_control:latest</Repository>
+  <Repository>ghcr.io/joshc1994/aster-designstudio:latest</Repository>
   <Registry>https://ghcr.io</Registry>
   <Network>bridge</Network>
   <MyIP/>
   <Shell>bash</Shell>
   <Privileged>false</Privileged>
-  <Support>https://github.com/JoshC1994/AOOSTAR_SCREEN_CONTROL/issues</Support>
-  <Project>https://github.com/JoshC1994/AOOSTAR_SCREEN_CONTROL</Project>
+  <Support>https://github.com/JoshC1994/Aster-DesignStudio/issues</Support>
+  <Project>https://github.com/JoshC1994/Aster-DesignStudio</Project>
   <Overview>Aster Design Studio — Local-first Aoostar 960x376 USB LCD Studio and Exposed Entities engine for Unraid by JoshC1994. Docker-only Unraid deployment with authenticated API, SSRF/CSRF hardening, sub-1s async diff-cached USB-UART streaming, and server-side rendering.</Overview>
   <Category>Tools:Utilities System:</Category>
   <WebUI>http://[IP]:[PORT:${port}]/</WebUI>
-  <TemplateURL>https://raw.githubusercontent.com/JoshC1994/AOOSTAR_SCREEN_CONTROL/main/templates/aoostar-display-studio.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/JoshC1994/AOOSTAR_SCREEN_CONTROL/main/icon.png</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/JoshC1994/Aster-DesignStudio/main/templates/aoostar-display-studio.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/JoshC1994/Aster-DesignStudio/main/icon.png</Icon>
   <ExtraParams>--device=/dev/ttyACM0:/dev/ttyACM0 --group-add=20</ExtraParams>
   <Config Name="WebUI Port" Target="3000" Default="${port}" Mode="tcp" Description="Web interface port" Type="Port" Display="always" Required="true" Mask="false">${port}</Config>
   <Config Name="Config &amp; Custom Images" Target="/app/data" Default="/mnt/user/appdata/aoostar-display-studio" Mode="rw" Description="Persistent config (0600), hashed credentials (credentials.json, 0600), and uploaded raster/video media" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/aoostar-display-studio</Config>
@@ -31,7 +31,7 @@ export function generateUnraidCommunityAppsXml(port = 3000): string {
 export function generateDockerCompose(): string {
   return `services:
   aoostar-display-studio:
-    image: ghcr.io/joshc1994/aoostar_screen_control:latest
+    image: ghcr.io/joshc1994/aster-designstudio:latest
     container_name: aoostar-display-studio
     restart: unless-stopped
     ports:

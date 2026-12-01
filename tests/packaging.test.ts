@@ -43,8 +43,8 @@ test('packaging & policy checks: Docker-only Unraid deployment, Node-only image 
   assert.match(readme, /sensor-mapping\.cfg/i);
 
   const templateXml = fs.readFileSync(path.join(root, 'templates', 'aoostar-display-studio.xml'), 'utf8');
-  assert.match(templateXml, /JoshC1994\/AOOSTAR_SCREEN_CONTROL/);
-  assert.match(templateXml, /ghcr\.io\/joshc1994\/aoostar_screen_control:latest/);
+  assert.match(templateXml, /JoshC1994\/Aster-DesignStudio/);
+  assert.match(templateXml, /ghcr\.io\/joshc1994\/aster-designstudio:latest/);
   assert.match(templateXml, /<ExtraParams>--device=\/dev\/ttyACM0:\/dev\/ttyACM0 --group-add=20<\/ExtraParams>/);
   assert.equal(templateXml.includes('Type="Device"'), false);
   assert.match(templateXml, /AOOSTAR_UID/);
@@ -55,7 +55,7 @@ test('packaging & policy checks: Docker-only Unraid deployment, Node-only image 
 
   const caProfile = fs.readFileSync(path.join(root, 'ca_profile.xml'), 'utf8');
   assert.match(caProfile, /JoshC1994/);
-  assert.match(caProfile, /AOOSTAR_SCREEN_CONTROL/);
+  assert.match(caProfile, /Aster-DesignStudio/);
 
   const widgetRenderer = fs.readFileSync(path.join(root, 'src', 'components', 'LcdWidgetRenderer.tsx'), 'utf8');
   assert.equal(widgetRenderer.includes('[80, 110, 95]'), false);
