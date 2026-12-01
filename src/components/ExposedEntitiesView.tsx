@@ -2,6 +2,7 @@ import {useMemo, useState} from 'react';
 import {
   BarChart3,
   CheckCircle2,
+  Database,
   Gauge,
   Globe,
   Hash,
@@ -23,6 +24,8 @@ interface ExposedEntitiesViewProps {
   telemetry: TelemetrySnapshot | null;
   haConnected: boolean;
   haError?: string | null;
+  truenasConnected?: boolean;
+  truenasError?: string | null;
   exposedEntities: ExposedEntity[];
   onUpdateConfig: (updater: (prev: StudioConfig) => StudioConfig) => void;
   onSaveConfigNow?: (updater?: (prev: StudioConfig) => StudioConfig) => Promise<boolean>;
@@ -36,6 +39,8 @@ export function ExposedEntitiesView({
   telemetry,
   haConnected,
   haError = null,
+  truenasConnected = false,
+  truenasError = null,
   exposedEntities,
   onUpdateConfig,
   onSaveConfigNow,
@@ -46,7 +51,9 @@ export function ExposedEntitiesView({
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'server' | 'home_assistant' | 'custom_http'>('all');
   const [wizardOpen, setWizardOpen] = useState(false);
-  const [wizardKind, setWizardKind] = useState<'home_assistant' | 'custom_http' | 'host_sensors' | null>(null);
+  const [wizardKind, setWizardKind] = useState<
+    'truenas_hexos' | 'home_assistant' | 'custom_http' | 'host_sensors' | null
+  >(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [targetScreenId, setTargetScreenId] = useState<string>(
     config.activeScreenId || config.screens[0]?.id || ''
@@ -143,7 +150,9 @@ export function ExposedEntitiesView({
     onNavigateToScreens({edit: true});
   };
 
-  const openWizard = (kind: 'home_assistant' | 'custom_http' | 'host_sensors' | null = null) => {
+  const openWizard = (
+    kind: 'truenas_hexos' | 'home_assistant' | 'custom_http' | 'host_sensors' | null = null
+  ) => {
     setWizardKind(kind);
     setWizardOpen(true);
   };
@@ -200,7 +209,7 @@ export function ExposedEntitiesView({
         {/* Connected Sources Summary Row */}
         <div
           data-guide="connections-grid"
-          className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-3 border-t border-slate-200 dark:border-[#1F2937]"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-200 dark:border-[#1F2937]"
         >
           <button
             type="button"
@@ -214,12 +223,53 @@ export function ExposedEntitiesView({
                   Host Telemetry
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {telemetry?.sourceLabel || 'Local Collector Active'}
+                  {telemetry?.system.osName || telemetry?.sourceLabel || 'Local Collector Active'}
                 </div>
               </div>
             </div>
             <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 shrink-0">
-              Active
+              {telemetry?.hostPlatform === 'truenas'
+                ? 'TrueNAS'
+                : telemetry?.hostPlatform === 'hexos'
+                  ? 'HexOS'
+                  : telemetry?.hostPlatform === 'unraid'
+                    ? 'Unraid'
+                    : 'Active'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openWizard('truenas_hexos')}
+            className="text-left p-3 rounded-md border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#0B0E14] hover:border-cyan-500/50 transition-colors flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Database className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  TrueNAS / HexOS
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {config.integrations.truenasUrl || 'Click to link ZFS / Apps API'}
+                </div>
+              </div>
+            </div>
+            <span
+              className={`text-[11px] font-mono shrink-0 ${
+                truenasConnected
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : config.integrations.truenasEnabled && truenasError
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              {truenasConnected
+                ? `${telemetry?.zfsPools.length ?? 0} pools`
+                : config.integrations.truenasEnabled
+                  ? truenasError
+                    ? 'Issue'
+                    : 'Pending'
+                  : 'Setup'}
             </span>
           </button>
 
@@ -307,6 +357,25 @@ export function ExposedEntitiesView({
                 </button>
               </div>
             ))}
+          </div>
+        )}
+        {/* TrueNAS / HexOS connection issue notice */}
+        {config.integrations.truenasEnabled && !truenasConnected && truenasError && (
+          <div className="rounded-md border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
+            <div className="flex items-start gap-2 min-w-0">
+              <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-semibold">TrueNAS / HexOS API Issue: </span>
+                <span>{truenasError}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => openWizard('truenas_hexos')}
+              className="px-2.5 py-1 rounded bg-amber-500 text-slate-950 hover:bg-amber-400 font-semibold whitespace-nowrap shrink-0"
+            >
+              Edit NAS API
+            </button>
           </div>
         )}
         {/* Home Assistant connection issue notice */}
@@ -476,11 +545,12 @@ export function ExposedEntitiesView({
                     <td className="py-2.5 px-4">
                       <div className="font-mono text-slate-800 dark:text-slate-200">{entity.id}</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        {entity.source === 'server'
-                          ? 'Host Stats'
-                          : entity.source === 'home_assistant'
-                            ? 'Home Assistant'
-                            : 'Custom Connection'}
+                        {entity.originLabel ||
+                          (entity.source === 'server'
+                            ? 'Host Stats'
+                            : entity.source === 'home_assistant'
+                              ? 'Home Assistant'
+                              : 'Custom Connection')}
                       </div>
                     </td>
                     <td className="py-2.5 px-4">

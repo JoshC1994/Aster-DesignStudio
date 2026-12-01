@@ -2,6 +2,7 @@ import {useState, type FormEvent} from 'react';
 import {AlertTriangle, Eye, EyeOff, Lock} from 'lucide-react';
 import type {AuthStatusResponse} from '../types.ts';
 import {loginWithPassword} from '../utils/apiClient.ts';
+import {AsterFlowerMark, AsterWordmark} from './AsterLogo.tsx';
 
 interface LoginViewProps {
   authStatus: AuthStatusResponse | null;
@@ -53,16 +54,17 @@ export function LoginView({authStatus, onSuccess}: LoginViewProps) {
   return (
     <div className="min-h-screen bg-slate-100 dark:bg-[#0B0E14] text-slate-900 dark:text-[#E6EDF3] flex items-center justify-center p-6">
       <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F131C] p-6 space-y-5 shadow-xl dark:shadow-none">
-        <div className="flex items-start gap-3 pb-4 border-b border-slate-200 dark:border-[#1F2937]">
-          <img
-            src="/aster-logo.png"
-            alt="Aster Design Studio"
-            className="w-11 h-11 rounded-lg object-cover border border-slate-300 dark:border-[#263042] shrink-0"
-          />
+        <div className="flex items-start gap-3.5 pb-4 border-b border-slate-200 dark:border-[#1F2937]">
+          <div className="w-11 h-11 rounded-xl bg-slate-950 text-white dark:bg-white dark:text-slate-950 flex items-center justify-center shrink-0 shadow-xs">
+            <AsterFlowerMark className="w-7 h-7" />
+          </div>
           <div>
-            <h1 className="text-lg font-display font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-              Aster Design Studio
-              <Lock className="w-3.5 h-3.5 text-amber-500" />
+            <h1 className="text-slate-950 dark:text-white flex items-baseline gap-2">
+              <AsterWordmark className="h-[15px] w-auto" />
+              <span className="text-sm font-display font-medium text-slate-500 dark:text-slate-400">
+                Design Studio
+              </span>
+              <Lock className="w-3.5 h-3.5 text-amber-500 self-center" />
             </h1>
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
               Sign in to manage screens, telemetry connections, and hardware output.

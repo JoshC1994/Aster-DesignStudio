@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Cpu,
+  Database,
   Globe,
   Home,
   Server,
@@ -11,10 +12,10 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import type {CustomConnection, StudioConfig, TelemetrySnapshot} from '../types.ts';
+import type {CustomConnection, NasPlatformSetting, StudioConfig, TelemetrySnapshot} from '../types.ts';
 import {apiFetch} from '../utils/apiClient.ts';
 
-type WizardKind = 'home_assistant' | 'custom_http' | 'host_sensors';
+type WizardKind = 'truenas_hexos' | 'home_assistant' | 'custom_http' | 'host_sensors';
 
 interface AddConnectionWizardModalProps {
   open: boolean;
@@ -55,6 +56,14 @@ export function AddConnectionWizardModal({
   const [testingHa, setTestingHa] = useState(false);
   const [haResult, setHaResult] = useState<{ok: boolean; message: string} | null>(null);
 
+  // TrueNAS SCALE / HexOS fields
+  const [tnPlatform, setTnPlatform] = useState<NasPlatformSetting>(config.integrations.nasPlatform ?? 'auto');
+  const [tnUrl, setTnUrl] = useState(config.integrations.truenasUrl || 'http://192.168.1.50');
+  const [tnApiKey, setTnApiKey] = useState(config.integrations.truenasApiKey || '');
+  const [tnEnabled, setTnEnabled] = useState(Boolean(config.integrations.truenasEnabled));
+  const [testingTn, setTestingTn] = useState(false);
+  const [tnResult, setTnResult] = useState<{ok: boolean; message: string} | null>(null);
+
   // Custom HTTP/JSON fields
   const [connName, setConnName] = useState('');
   const [connUrl, setConnUrl] = useState('');
@@ -77,6 +86,11 @@ export function AddConnectionWizardModal({
     setHaToken(config.integrations.haToken || '');
     setHaEnabled(config.integrations.haEnabled);
     setHaResult(null);
+    setTnPlatform(config.integrations.nasPlatform ?? 'auto');
+    setTnUrl(config.integrations.truenasUrl || 'http://192.168.1.50');
+    setTnApiKey(config.integrations.truenasApiKey || '');
+    setTnEnabled(Boolean(config.integrations.truenasEnabled));
+    setTnResult(null);
     setConnName('');
     setConnUrl('');
     setConnToken('');
@@ -84,7 +98,17 @@ export function AddConnectionWizardModal({
     setConnUnit('');
     setCustomResult(null);
     setSaving(false);
-  }, [open, initialKind, config.integrations.haEnabled, config.integrations.haToken, config.integrations.haUrl]);
+  }, [
+    open,
+    initialKind,
+    config.integrations.haEnabled,
+    config.integrations.haToken,
+    config.integrations.haUrl,
+    config.integrations.nasPlatform,
+    config.integrations.truenasEnabled,
+    config.integrations.truenasUrl,
+    config.integrations.truenasApiKey,
+  ]);
 
   if (!open) return null;
 
@@ -92,6 +116,7 @@ export function AddConnectionWizardModal({
     setKind(nextKind);
     setStep('configure');
     setHaResult(null);
+    setTnResult(null);
     setCustomResult(null);
   };
 
@@ -130,6 +155,57 @@ export function AddConnectionWizardModal({
           haEnabled: true,
           haUrl: haUrl.trim(),
           ...(haToken.trim() ? {haToken: haToken.trim(), clearHaToken: false} : {}),
+        },
+      });
+      if (onSaveConfigNow) {
+        await onSaveConfigNow(updater);
+      } else {
+        onUpdateConfig(updater);
+      }
+      await onRefreshAll(true);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTestTrueNas = async () => {
+    setTestingTn(true);
+    setTnResult(null);
+    try {
+      const res = await apiFetch('/api/integrations/test-truenas', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          truenasUrl: tnUrl.trim(),
+          truenasApiKey: tnApiKey.trim() || undefined,
+          nasPlatform: tnPlatform,
+        }),
+      });
+      const data = (await res.json()) as {ok: boolean; status?: number; message?: string; error?: string};
+      setTnResult({
+        ok: Boolean(data.ok),
+        message: data.message || data.error || `HTTP ${data.status ?? res.status}`,
+      });
+    } catch {
+      setTnResult({ok: false, message: 'Could not reach TrueNAS / HexOS API.'});
+    } finally {
+      setTestingTn(false);
+    }
+  };
+
+  const handleSaveTrueNas = async () => {
+    if (!tnUrl.trim()) return;
+    setSaving(true);
+    try {
+      const updater = (prev: StudioConfig): StudioConfig => ({
+        ...prev,
+        integrations: {
+          ...prev.integrations,
+          nasPlatform: tnPlatform,
+          truenasEnabled: true,
+          truenasUrl: tnUrl.trim(),
+          ...(tnApiKey.trim() ? {truenasApiKey: tnApiKey.trim(), clearTruenasApiKey: false} : {}),
         },
       });
       if (onSaveConfigNow) {
@@ -236,11 +312,13 @@ export function AddConnectionWizardModal({
               <h2 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100">
                 {step === 'pick'
                   ? 'Add Data Connection'
-                  : kind === 'home_assistant'
-                    ? 'Connect Home Assistant'
-                    : kind === 'custom_http'
-                      ? 'Add Custom HTTP / JSON Source'
-                      : 'Host Hardware & Container Collector'}
+                  : kind === 'truenas_hexos'
+                    ? 'Connect TrueNAS SCALE / HexOS'
+                    : kind === 'home_assistant'
+                      ? 'Connect Home Assistant'
+                      : kind === 'custom_http'
+                        ? 'Add Custom HTTP / JSON Source'
+                        : 'Host Hardware & Container Collector'}
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                 {step === 'pick'
@@ -264,7 +342,29 @@ export function AddConnectionWizardModal({
 
         {/* Step 1: Source Type Picker */}
         {step === 'pick' && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <button
+              type="button"
+              onClick={() => handleSelectKind('truenas_hexos')}
+              className="text-left rounded-lg border border-slate-200 dark:border-[#263042] hover:border-amber-500/70 bg-slate-50 dark:bg-[#121824] p-4 flex flex-col justify-between gap-4 transition-colors"
+            >
+              <div className="w-9 h-9 rounded-md border border-slate-300 dark:border-[#263042] bg-white dark:bg-[#0B0E14] flex items-center justify-center text-cyan-600 dark:text-cyan-400">
+                <Database className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  TrueNAS SCALE / HexOS
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                  Pull ZFS pool health, capacity, scrub progress, drive temps, alerts, Apps, and VMs via REST API v2.0.
+                </p>
+                <div className="mt-2.5 text-[11px] font-mono text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                  <span>{config.integrations.truenasEnabled ? 'Configured' : 'Configure'}</span>
+                  <ChevronRight className="w-3 h-3" />
+                </div>
+              </div>
+            </button>
+
             <button
               type="button"
               onClick={() => handleSelectKind('home_assistant')}
@@ -322,7 +422,7 @@ export function AddConnectionWizardModal({
                   Host NAS Sensors
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                  Inspect local Docker host detection (CPU, GPU, hwmon, storage, containers) &amp; mount tips.
+                  Local Unraid, TrueNAS ZFS ARC, Linux hwmon, GPU, and container auto-detection &amp; mount tips.
                 </p>
                 <div className="mt-2.5 text-[11px] font-mono text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                   <span>Always Active</span>
@@ -330,6 +430,116 @@ export function AddConnectionWizardModal({
                 </div>
               </div>
             </button>
+          </div>
+        )}
+
+        {/* Step 2.0: TrueNAS SCALE / HexOS */}
+        {step === 'configure' && kind === 'truenas_hexos' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Platform Type
+                </label>
+                <select
+                  value={tnPlatform}
+                  onChange={(e) => setTnPlatform(e.target.value as NasPlatformSetting)}
+                  className="w-full px-3 py-2 rounded bg-slate-50 dark:bg-[#0B0E14] border border-slate-300 dark:border-[#263042] text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                >
+                  <option value="auto">Auto-Detect (TrueNAS SCALE or HexOS)</option>
+                  <option value="truenas">TrueNAS SCALE</option>
+                  <option value="hexos">HexOS</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  TrueNAS / HexOS Base URL
+                </label>
+                <input
+                  type="text"
+                  value={tnUrl}
+                  onChange={(e) => setTnUrl(e.target.value)}
+                  placeholder="http://192.168.1.50"
+                  className="w-full px-3 py-2 rounded bg-slate-50 dark:bg-[#0B0E14] border border-slate-300 dark:border-[#263042] text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  HexOS runs on TrueNAS SCALE&apos;s <code className="font-mono">/api/v2.0</code> engine. Use your NAS LAN IP (use <code className="font-mono">http://</code> unless your NAS has a trusted TLS certificate).
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  API Key {config.integrations.truenasApiKeySet ? '(leave blank to keep saved key)' : ''}
+                </label>
+                <input
+                  type="password"
+                  value={tnApiKey}
+                  onChange={(e) => setTnApiKey(e.target.value)}
+                  placeholder={
+                    config.integrations.truenasApiKeySet
+                      ? 'Saved securely on server'
+                      : 'Generate in TrueNAS Settings -> API Keys'
+                  }
+                  className="w-full px-3 py-2 rounded bg-slate-50 dark:bg-[#0B0E14] border border-slate-300 dark:border-[#263042] text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
+
+            {tnResult && (
+              <div
+                className={`p-3 rounded border text-xs flex items-center gap-2 ${
+                  tnResult.ok
+                    ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/25 text-emerald-800 dark:text-emerald-300'
+                    : 'border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300'
+                }`}
+              >
+                {tnResult.ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <ShieldAlert className="w-4 h-4 shrink-0" />}
+                <span>{tnResult.message}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-[#1F2937]">
+              <button
+                type="button"
+                onClick={() => void handleTestTrueNas()}
+                disabled={testingTn || !tnUrl.trim()}
+                className="px-3.5 py-2 rounded border border-slate-300 dark:border-[#263042] bg-slate-100 dark:bg-[#141A26] text-xs font-medium text-slate-800 dark:text-slate-200 hover:border-amber-500/60 disabled:opacity-50"
+              >
+                {testingTn ? 'Testing...' : 'Test Connection'}
+              </button>
+
+              <div className="flex items-center gap-2">
+                {tnEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const updater = (prev: StudioConfig): StudioConfig => ({
+                        ...prev,
+                        integrations: {...prev.integrations, truenasEnabled: false},
+                      });
+                      if (onSaveConfigNow) {
+                        void onSaveConfigNow(updater).then(() => onRefreshAll(true));
+                      } else {
+                        onUpdateConfig(updater);
+                      }
+                      onClose();
+                    }}
+                    className="px-3 py-2 rounded border border-rose-300 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                  >
+                    Disable NAS API
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleSaveTrueNas()}
+                  disabled={saving || !tnUrl.trim()}
+                  className="px-4 py-2 rounded bg-amber-500 text-slate-950 hover:bg-amber-400 text-xs font-semibold disabled:opacity-50"
+                >
+                  {saving ? 'Syncing...' : 'Save & Sync Entities'}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -587,11 +797,12 @@ export function AddConnectionWizardModal({
 
             <div className="rounded border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#0B0E14] p-3.5 space-y-2">
               <div className="font-semibold text-slate-800 dark:text-slate-200">
-                Recommended Read-Only Docker Mounts (Unraid &amp; Linux)
+                Recommended Read-Only Docker Mounts (Unraid, TrueNAS SCALE, HexOS &amp; Linux)
               </div>
               <ul className="space-y-1 font-mono text-[11px] text-slate-600 dark:text-slate-400">
                 <li>• <span className="text-slate-800 dark:text-slate-200">/sys/class/hwmon:/sys/class/hwmon:ro</span> — CPU &amp; board thermal sensors</li>
                 <li>• <span className="text-slate-800 dark:text-slate-200">/var/run/docker.sock:/var/run/docker.sock:ro</span> — Container list (or use Docker Socket Proxy)</li>
+                <li>• <span className="text-slate-800 dark:text-slate-200">/etc/os-release:/host/etc/os-release:ro</span> — Host OS auto-detection (TrueNAS / HexOS / Linux)</li>
                 <li>• <span className="text-slate-800 dark:text-slate-200">/var/local/emhttp:/var/local/emhttp:ro</span> — Optional Unraid array &amp; disk telemetry</li>
                 <li>• <span className="text-slate-800 dark:text-slate-200">--device=/dev/dri</span> — Optional Intel / AMD iGPU telemetry</li>
               </ul>

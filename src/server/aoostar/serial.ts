@@ -73,6 +73,7 @@ export interface AsyncSerialPortTransport {
 const MAX_LOG_ENTRIES = 160;
 const ASYNC_WRITE_BATCH_BYTES = 8192;
 const FULL_SYNC_EVERY_N_FRAMES = 60;
+const FULL_SYNC_MIN_ELAPSED_MS = 25000;
 
 let logSeq = 1;
 const serialLogs: SerialLogEntry[] = [];
@@ -101,6 +102,7 @@ let activeAsyncTransport: {
 let lastSentRgb565: Buffer | null = null;
 let lastBrightnessKey: number | null = null;
 let framesSinceFullSync = 0;
+let lastFullSyncAtMs = 0;
 
 let serialLockChain: Promise<void> = Promise.resolve();
 
@@ -243,6 +245,7 @@ export function resetFrameDiffCache(): void {
   lastSentRgb565 = null;
   lastBrightnessKey = null;
   framesSinceFullSync = 0;
+  lastFullSyncAtMs = 0;
 }
 
 export function closeActiveSerialTransport(): void {
@@ -953,12 +956,14 @@ export class LinuxAsyncSerialTransport implements AsyncSerialPortTransport {
     if (!this.handle) throw new Error('Async serial port is closed');
     let offset = 0;
     const deadline = Date.now() + 8000;
+    const fd = this.handle.fd;
     while (offset < data.length) {
       const sliceLen = Math.min(ASYNC_WRITE_BATCH_BYTES, data.length - offset);
       try {
-        const res = await this.handle.write(data, offset, sliceLen, null);
-        if (res.bytesWritten > 0) {
-          offset += res.bytesWritten;
+        // Non-blocking direct fd write avoids 1000+ libuv threadpool dispatches per frame while EAGAIN yields cleanly
+        const written = fs.writeSync(fd, data, offset, sliceLen);
+        if (written > 0) {
+          offset += written;
         } else {
           if (Date.now() > deadline) {
             throw new Error(`Async serial write timed out after ${offset}/${data.length} bytes`);
@@ -1079,13 +1084,16 @@ export async function writePacketWithRetryAsync(
   transport: AsyncSerialPortTransport,
   packet: Buffer,
   label: string,
-  logPacket = true
+  logPacket = true,
+  skipFlush = false
 ): Promise<void> {
   let retry = 0;
   while (true) {
     try {
       await transport.writeAll(packet);
-      await transport.flush();
+      if (!skipFlush) {
+        await transport.flush();
+      }
       if (logPacket) {
         recordSerialLog('TX', label, packet);
       }
@@ -1274,10 +1282,10 @@ export async function pushFrameViaAsyncTransport(params: {
   const totalBytesOnWire =
     HEADER_START.length + changedCount * DATA_CHUNK_PACKET_SIZE + HEADER_END.length;
 
-  await writePacketWithRetryAsync(params.transport, Buffer.from(HEADER_START), 'HEADER_START', true);
+  await writePacketWithRetryAsync(params.transport, Buffer.from(HEADER_START), 'HEADER_START', true, false);
 
   // Send strictly one 59-byte 0x08 chunk packet per write() call so every command starts at a USB bulk packet boundary.
-  const YIELD_EVERY_PACKETS = 128;
+  const YIELD_EVERY_PACKETS = 256;
   for (let i = 0; i < changedCount; i++) {
     const chunkIdx = diff.changedIndices[i];
     const byteOffset = chunkIdx * IMG_CHUNK_SIZE;
@@ -1289,13 +1297,13 @@ export async function pushFrameViaAsyncTransport(params: {
     const label = diff.fullSync
       ? `DATA_CHUNK[${chunkIdx}/${EXPECTED_TOTAL_CHUNKS}]`
       : `DIFF_CHUNK[${i + 1}/${changedCount} @${chunkIdx}/${EXPECTED_TOTAL_CHUNKS}]`;
-    await writePacketWithRetryAsync(params.transport, pkt, label, logChunk);
-    if (changedCount > YIELD_EVERY_PACKETS && (i & 127) === 127) {
+    await writePacketWithRetryAsync(params.transport, pkt, label, logChunk, true);
+    if (changedCount > YIELD_EVERY_PACKETS && (i & 255) === 255) {
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
   }
 
-  await writePacketWithRetryAsync(params.transport, Buffer.from(HEADER_END), 'HEADER_END', true);
+  await writePacketWithRetryAsync(params.transport, Buffer.from(HEADER_END), 'HEADER_END', true, false);
   await params.transport.drainRx();
   recordSerialLog(
     'INFO',
@@ -1479,7 +1487,10 @@ export async function pushFrameOverRealSerialAsync(params: {
         params.brightnessKey !== undefined &&
         lastBrightnessKey !== null &&
         params.brightnessKey !== lastBrightnessKey;
-      const periodicFull = framesSinceFullSync >= FULL_SYNC_EVERY_N_FRAMES;
+      const nowMs = Date.now();
+      const periodicFull =
+        framesSinceFullSync >= FULL_SYNC_EVERY_N_FRAMES &&
+        (lastFullSyncAtMs === 0 || nowMs - lastFullSyncAtMs >= FULL_SYNC_MIN_ELAPSED_MS);
       const forceFull = Boolean(
         params.forceFullRefresh || brightnessChanged || periodicFull || initializeDisplay
       );
@@ -1497,7 +1508,12 @@ export async function pushFrameOverRealSerialAsync(params: {
       if (params.brightnessKey !== undefined) {
         lastBrightnessKey = params.brightnessKey;
       }
-      framesSinceFullSync = res.fullSync ? 0 : framesSinceFullSync + 1;
+      if (res.fullSync) {
+        framesSinceFullSync = 0;
+        lastFullSyncAtMs = Date.now();
+      } else {
+        framesSinceFullSync += 1;
+      }
       setLastProtocolError(null);
 
       return {

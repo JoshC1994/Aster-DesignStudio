@@ -584,6 +584,8 @@ export function maskConfigForClient(cfg: StudioConfig): StudioConfig {
       ...cfg.integrations,
       agentToken: '',
       agentTokenSet: Boolean(cfg.integrations.agentToken),
+      truenasApiKey: '',
+      truenasApiKeySet: Boolean(cfg.integrations.truenasApiKey),
       haToken: '',
       haTokenSet: Boolean(cfg.integrations.haToken),
       customConnections: (cfg.integrations.customConnections || []).map((cc) => ({
@@ -605,6 +607,16 @@ export function mergeIncomingConfig(current: StudioConfig, incoming: Partial<Stu
     nextAgentToken = '';
   } else if (typeof incoming.integrations?.agentToken === 'string' && incoming.integrations.agentToken.trim() !== '') {
     nextAgentToken = incoming.integrations.agentToken.trim();
+  }
+
+  let nextTruenasApiKey = current.integrations.truenasApiKey || '';
+  if (incoming.integrations?.clearTruenasApiKey) {
+    nextTruenasApiKey = '';
+  } else if (
+    typeof incoming.integrations?.truenasApiKey === 'string' &&
+    incoming.integrations.truenasApiKey.trim() !== ''
+  ) {
+    nextTruenasApiKey = incoming.integrations.truenasApiKey.trim();
   }
 
   let nextHaToken = current.integrations.haToken;
@@ -639,6 +651,9 @@ export function mergeIncomingConfig(current: StudioConfig, incoming: Partial<Stu
       agentToken: nextAgentToken,
       agentTokenSet: Boolean(nextAgentToken),
       clearAgentToken: undefined,
+      truenasApiKey: nextTruenasApiKey,
+      truenasApiKeySet: Boolean(nextTruenasApiKey),
+      clearTruenasApiKey: undefined,
       haToken: nextHaToken,
       haTokenSet: Boolean(nextHaToken),
       clearHaToken: undefined,
@@ -809,6 +824,8 @@ export async function assertSafeOutboundUrl(rawUrl: string): Promise<URL> {
 export async function safeOutboundFetch(
   rawUrl: string,
   options?: {
+    method?: 'GET' | 'POST';
+    body?: string;
     headers?: Record<string, string>;
     timeoutMs?: number;
     maxBytes?: number;
@@ -826,6 +843,8 @@ export async function safeOutboundFetch(
   try {
     for (let hop = 0; hop <= maxRedirects; hop++) {
       const res = await fetch(currentUrl, {
+        method: options?.method ?? 'GET',
+        body: options?.body,
         headers: options?.headers,
         signal: controller.signal,
         redirect: 'manual',
@@ -999,6 +1018,8 @@ const WidgetSchema = z.object({
     'memory_bar',
     'array_status',
     'docker_list',
+    'vm_list',
+    'alerts_status',
     'active_tasks',
     'active_users',
     'disk_thermals',
@@ -1078,10 +1099,15 @@ export const ConfigPatchSchema = z.object({
   integrations: z
     .object({
       sourceMode: z.enum(['auto', 'simulation', 'local', 'agent']).optional(),
+      nasPlatform: z.enum(['auto', 'unraid', 'truenas', 'hexos', 'linux']).optional(),
       agentEnabled: z.boolean().optional(),
       agentUrl: z.string().max(1024).optional(),
       agentToken: z.string().max(2048).optional(),
       clearAgentToken: z.boolean().optional(),
+      truenasEnabled: z.boolean().optional(),
+      truenasUrl: z.string().max(1024).optional(),
+      truenasApiKey: z.string().max(2048).optional(),
+      clearTruenasApiKey: z.boolean().optional(),
       haEnabled: z.boolean().optional(),
       haUrl: z.string().max(1024).optional(),
       haToken: z.string().max(2048).optional(),
@@ -1160,6 +1186,12 @@ export const UploadDataUrlSchema = z.object({
 export const TestAgentSchema = z.object({
   agentUrl: z.string().min(1).max(1024),
   agentToken: z.string().max(2048).optional(),
+});
+
+export const TestTrueNasSchema = z.object({
+  truenasUrl: z.string().min(1).max(1024),
+  truenasApiKey: z.string().max(2048).optional(),
+  nasPlatform: z.enum(['auto', 'unraid', 'truenas', 'hexos', 'linux']).optional(),
 });
 
 export const TestHaSchema = z.object({

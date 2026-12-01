@@ -1,5 +1,6 @@
 import {BookOpen, Coffee, Monitor, Moon, Rocket, ShieldCheck, Sun} from 'lucide-react';
 import type {UiThemePreference} from '../types.ts';
+import {AsterFlowerMark, AsterWordmark} from './AsterLogo.tsx';
 
 interface InfoViewProps {
   onOpenGuide: () => void;
@@ -19,17 +20,18 @@ export function InfoView({onOpenGuide, uiTheme, onChangeUiTheme}: InfoViewProps)
       <section className="rounded-lg border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F131C] p-6 space-y-5 shadow-xs dark:shadow-none">
         <div className="pb-4 border-b border-slate-200 dark:border-[#1F2937] flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <img
-              src="/aster-logo.png"
-              alt="Aster Design Studio"
-              className="w-12 h-12 rounded-xl object-cover border border-slate-300 dark:border-[#263042] shrink-0"
-            />
+            <div className="w-12 h-12 rounded-xl bg-slate-950 text-white dark:bg-white dark:text-slate-950 flex items-center justify-center shrink-0 shadow-xs">
+              <AsterFlowerMark className="w-8 h-8" />
+            </div>
             <div>
-              <h1 className="text-xl font-display font-bold text-slate-900 dark:text-slate-100">
-                Aster Design Studio
+              <h1 className="text-slate-950 dark:text-white flex items-baseline gap-2">
+                <AsterWordmark className="h-[18px] w-auto" />
+                <span className="text-base font-display font-medium text-slate-500 dark:text-slate-400">
+                  Design Studio
+                </span>
               </h1>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                Open-source, local-first Docker display studio for Aoostar 960×376 USB-UART secondary NAS screens.
+                Open-source, vibecoded local-first Docker display studio for Aoostar 960×376 USB-UART secondary NAS screens.
               </p>
             </div>
           </div>
@@ -98,7 +100,7 @@ export function InfoView({onOpenGuide, uiTheme, onChangeUiTheme}: InfoViewProps)
               </a>
             </div>
             <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-              Designed for Unraid and standard Linux Docker hosts with automatic permission setup and non-root runtime isolation.
+              Built to run seamlessly across Unraid, TrueNAS SCALE, HexOS, and standard Linux Docker hosts with automatic permission setup and non-root runtime isolation.
             </p>
             <div className="pt-1">
               <a
@@ -122,19 +124,19 @@ export function InfoView({onOpenGuide, uiTheme, onChangeUiTheme}: InfoViewProps)
               100% Local · Auditable Source
             </div>
             <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-              Built to replace closed-source OEM Windows display software that raises privacy and security concerns. Runs completely locally in Docker with salted credential hashing, strict CSRF/Host guards, and zero outbound cloud telemetry.
+              Built to replace closed-source OEM Windows display software that raises privacy and security concerns. Runs completely locally in Docker with salted credential hashing, strict origin/host guards, and zero outbound cloud telemetry.
             </p>
           </div>
         </div>
 
-        {/* Platform & Next Stage Roadmap */}
+        {/* Multi-OS Platform Support */}
         <div className="p-4 rounded bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-[#1F2937] space-y-2 text-xs">
           <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <Rocket className="w-3.5 h-3.5 text-sky-500" />
-            Platform Compatibility &amp; Next Stage
+            Multi-OS Platform Support
           </div>
           <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-            Runs natively on <strong className="text-slate-800 dark:text-slate-200">Unraid</strong> and standard <strong className="text-slate-800 dark:text-slate-200">Linux Docker / Compose</strong> hosts with USB passthrough (<code className="font-mono">/dev/ttyACM0</code>). Because it is packaged as a standard non-root OCI container, <strong className="text-slate-800 dark:text-slate-200">TrueNAS SCALE</strong> and wider NAS container platforms can run the same image—dedicated TrueNAS SCALE custom app templates, ZFS pool collectors, and expanded multi-NAS presets are planned for the next stage.
+            Runs natively on <strong className="text-slate-800 dark:text-slate-200">Unraid</strong>, <strong className="text-slate-800 dark:text-slate-200">TrueNAS SCALE</strong>, <strong className="text-slate-800 dark:text-slate-200">HexOS</strong>, and standard <strong className="text-slate-800 dark:text-slate-200">Linux Docker / Compose</strong> hosts with USB passthrough (<code className="font-mono">/dev/ttyACM0</code>). Automatically collects native platform entities including Unraid array/parity status, OpenZFS ARC &amp; pool health, TrueNAS / HexOS REST API v2.0 metrics, Linux <code className="font-mono">hwmon</code> thermals, GPU telemetry, running Docker containers (with built-in app icons), KVM / libvirt virtual machines, active users, and update-ready flags. Note: This project was vibecoded with rapid iterative refinement and transparent open-source testing.
           </p>
         </div>
 

@@ -20,7 +20,7 @@ import {
   setLastFrameMeta,
   stopAsterctlProcess,
 } from './hardware.ts';
-import {renderScreenToRgbaBuffer, screenHasAnimatedGif} from './frameRenderer.ts';
+import {getScreenMinGifDelayMs, renderScreenToRgbaBuffer} from './frameRenderer.ts';
 import {
   buildExposedEntities,
   getCachedOrRefreshIntegrations,
@@ -177,8 +177,16 @@ export async function runHardwareDaemonTick(
   const blankSleep = sleeping && (cfg.hardware.sleepMode ?? 'off') === 'off';
 
   const pollTtlMs = Math.max(900, cfg.hardware.pollIntervalMs ?? 2500);
-  const {sourceMode, agentEnabled, agentUrl, agentToken} = cfg.integrations;
-  const sourceKey = `${sourceMode}|${agentEnabled}|${agentUrl}`;
+  const {
+    sourceMode,
+    agentEnabled,
+    agentUrl,
+    agentToken,
+    nasPlatform = 'auto',
+    truenasEnabled = false,
+    truenasUrl = '',
+  } = cfg.integrations;
+  const sourceKey = `${sourceMode}|${agentEnabled}|${agentUrl}|${nasPlatform}|${truenasEnabled}|${truenasUrl}`;
   const telemetryCache = cachedDaemonTelemetry;
   const needsTelemetryRefresh =
     !telemetryCache ||
@@ -197,7 +205,8 @@ export async function runHardwareDaemonTick(
       agentEnabled,
       agentUrl,
       agentToken,
-      integ.haConnected
+      integ.haConnected,
+      {nasPlatform, truenasData: integ.truenasData}
     );
     exposedEntities = buildExposedEntities(
       snapshot,
@@ -262,8 +271,10 @@ export async function runHardwareDaemonTick(
       options = {...options, forceFullRefresh: true};
     }
 
-    // Edge-triggered Unraid array STOPPED sleep handling
-    const arrayStopped = snapshot.array.state === 'STOPPED';
+    // Edge-triggered Unraid array STOPPED sleep handling (Unraid-specific; never blank ZFS/Linux hosts)
+    const arrayStopped =
+      (snapshot.storageType === 'unraid_array' || snapshot.hostPlatform === 'unraid') &&
+      snapshot.array.state === 'STOPPED';
     if (arrayStopped) {
       if (!prevArrayStopped) {
         const offMeta = await pushHardwareFrame({
@@ -404,8 +415,9 @@ export function startHardwareDaemon(
     const configuredMs = Math.max(200, Math.round((Number.isFinite(rawSec) && rawSec > 0 ? rawSec : 0.5) * 1000));
     const playlist = cfg.screens.filter((s) => s.enabled);
     const active = playlist[Math.max(0, Math.min(playlist.length - 1, runtimeState.activeIndex))];
-    if (active && screenHasAnimatedGif(active, cfg.dockerIcons)) {
-      return Math.min(configuredMs, 250);
+    const gifDelay = active ? getScreenMinGifDelayMs(active, cfg.dockerIcons) : null;
+    if (gifDelay !== null) {
+      return Math.min(configuredMs, Math.max(80, Math.min(160, gifDelay)));
     }
     return configuredMs;
   };
@@ -423,9 +435,10 @@ export function startHardwareDaemon(
         : baseMs;
 
     const now = Date.now();
-    nextTargetMs += targetIntervalMs;
-    if (nextTargetMs < now - targetIntervalMs) {
+    if (nextTargetMs <= now) {
       nextTargetMs = now + targetIntervalMs;
+    } else {
+      nextTargetMs += targetIntervalMs;
     }
     const delayMs = Math.max(20, nextTargetMs - now);
 

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <rect width="256" height="256" rx="54" fill="#090B10"/>
+  <rect x="6" y="6" width="244" height="244" rx="48" stroke="#27272A" stroke-width="3"/>
+  <g transform="scale(4)">
+    <!-- Botanical stem and alternating leaves -->
+    <path d="M32 37.6 C31.0 43.2 32.6 50.8 31.4 58.8" stroke="#FFFFFF" stroke-width="2.35" stroke-linecap="round" fill="none"/>
+    <path d="M31.6 52.8 C24.0 52.4 18.6 47.2 16.5 39.8 C21.8 41.2 26.8 45.6 31.6 52.8 Z" fill="#FFFFFF" opacity="0.92"/>
+    <path d="M31.9 47.0 C39.6 46.2 45.4 41.4 47.6 34.4 C42.4 35.8 36.6 40.4 31.9 47.0 Z" fill="#FFFFFF" opacity="0.92"/>
+    <!-- Outer ring of 14 rounded Aster ray petals -->
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(12.86 32 22)"/>
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(38.57 32 22)"/>
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(64.29 32 22)"/>
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(90.00 32 22)"/>
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(115.71 32 22)"/>
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(141.43 32 22)"/>
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(167.14 32 22)"/>
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(192.86 32 22)"/>
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(218.57 32 22)"/>
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(244.29 32 22)"/>
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(270.00 32 22)"/>
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(295.71 32 22)"/>
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(321.43 32 22)"/>
+    <path d="M32 4.20 C33.72 4.20 33.93 7.11 32.54 14.60 Q32 15.30 31.46 14.60 C30.07 7.11 30.28 4.20 32 4.20 Z" fill="#FFFFFF" transform="rotate(347.14 32 22)"/>
+    <!-- Inner staggered row of shorter botanical ray petals -->
+    <path d="M32 9.72 C33.00 9.72 33.12 11.40 32.36 15.71 Q32 16.41 31.64 15.71 C30.88 11.40 31.00 9.72 32 9.72 Z" fill="#FFFFFF" opacity="0.54" transform="rotate(0.00 32 22)"/>
+    <path d="M32 9.72 C33.00 9.72 33.12 11.40 32.36 15.71 Q32 16.41 31.64 15.71 C30.88 11.40 31.00 9.72 32 9.72 Z" fill="#FFFFFF" opacity="0.54" transform="rotate(25.71 32 22)"/>
+    <path d="M32 9.72 C33.00 9.72 33.12 11.40 32.36 15.71 Q32 16.41 31.64 15.71 C30.88 11.40 31.00 9.72 32 9.72 Z" fill="#FFFFFF" opacity="0.54" transform="rotate(51.43 32 22)"/>
+    <path d="M32 9.72 C33.00 9.72 33.12 11.40 32.36 15.71 Q32 16.41 31.64 15.71 C30.88 11.40 31.00 9.72 32 9.72 Z" fill="#FFFFFF" opacity="0.54" transform="rotate(77.14 32 22)"/>
+    <path d="M32 9.72 C33.00 9.72 33.12 11.40 32.36 15.71 Q32 16.41 31.64 15.71 C30.88 11.40 31.00 9.72 32 9.72 Z" fill="#FFFFFF" opacity="0.54" transform="rotate(102.86 32 22)"/>
+    <path d="M32 9.72 C33.00 9.72 33.12 11.40 32.36 15.71 Q32 16.41 31.64 15.71 C30.88 11.40 31.00 9.72 32 9.72 Z" fill="#FFFFFF" opacity="0.54" transform="rotate(128.57 32 22)"/>
+    <path d="M32 9.72 C33.00 9.72 33.12 11.40 32.36 15.71 Q32 16.41 31.64 15.71 C30.88 11.40 31.00 9.72 32 9.72 Z" fill="#FFFFFF" opacity="0.54" transform="rotate(154.29 32 22)"/>
+    <path d="M32 9.72 C33.00 9.72 33.12 11.40 32.36 15.71 Q32 16.41 31.64 15.71 C30.88 11.40 31.00 9.72 32 9.72 Z" fill="#FFFFFF" opacity="0.54" transform="rotate(205.71 32 22)"/>
+    <path d="M32 9.72 C33.00 9.72 33.12 11.40 32.36 15.71 Q32 16.41 31.64 15.71 C30.88 11.40 31.00 9.72 32 9.72 Z" fill="#FFFFFF" opacity="0.54" transform="rotate(231.43 32 22)"/>
+    <path d="M32 9.72 C33.00 9.72 33.12 11.40 32.36 15.71 Q32 16.41 31.64 15.71 C30.88 11.40 31.00 9.72 32 9.72 Z" fill="#FFFFFF" opacity="0.54" transform="rotate(257.14 32 22)"/>
+    <path d="M32 9.72 C33.00 9.72 33.12 11.40 32.36 15.71 Q32 16.41 31.64 15.71 C30.88 11.40 31.00 9.72 32 9.72 Z" fill="#FFFFFF" opacity="0.54" transform="rotate(282.86 32 22)"/>
+    <path d="M32 9.72 C33.00 9.72 33.12 11.40 32.36 15.71 Q32 16.41 31.64 15.71 C30.88 11.40 31.00 9.72 32 9.72 Z" fill="#FFFFFF" opacity="0.54" transform="rotate(308.57 32 22)"/>
+    <path d="M32 9.72 C33.00 9.72 33.12 11.40 32.36 15.71 Q32 16.41 31.64 15.71 C30.88 11.40 31.00 9.72 32 9.72 Z" fill="#FFFFFF" opacity="0.54" transform="rotate(334.29 32 22)"/>
+    <!-- Open disc floret core -->
+    <circle cx="32" cy="22" r="3.2" stroke="#FFFFFF" stroke-width="1.65" fill="none"/>
+  </g>
+</svg>

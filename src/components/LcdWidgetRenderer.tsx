@@ -9,6 +9,8 @@ import type {
   TelemetrySnapshot,
 } from '../types.ts';
 import {formatBytes, formatUptime, hexToRgba} from '../utils/format.ts';
+import {resolveAppIconDataUri} from '../utils/appIcons.ts';
+import {collectSystemAlerts} from '../utils/systemAlerts.ts';
 import {ApexChartBox} from './ApexChartBox.tsx';
 
 interface LcdWidgetRendererProps {
@@ -692,6 +694,16 @@ export function LcdWidgetRenderer({
         const stateSize = Math.round(19 * uiScale);
         const capSize = Math.round(16 * uiScale);
         const footerSize = Math.round(13 * uiScale);
+        const storageType = telemetry?.storageType ?? 'unraid_array';
+        const fallbackState =
+          storageType === 'zfs_pools' ? 'ONLINE' : storageType === 'linux_volumes' ? 'ACTIVE' : 'STARTED';
+        const poolCount = telemetry?.zfsPools?.length ?? 0;
+        const statusSummary =
+          storageType === 'zfs_pools'
+            ? `ZFS: ${poolCount} ${poolCount === 1 ? 'pool' : 'pools'} · ${arr?.parityValid ? 'Healthy' : 'Degraded'}`
+            : storageType === 'linux_volumes'
+              ? `Volumes: ${arr?.parityValid ? 'Healthy' : 'Attention'}`
+              : `Parity: ${arr?.parityValid ? 'Valid' : 'Degraded'}`;
         return (
           <div className="flex flex-col justify-between flex-1 min-h-0">
             <div className="flex items-center justify-between gap-2">
@@ -699,7 +711,7 @@ export function LcdWidgetRenderer({
                 className="font-bold leading-none"
                 style={{color: arr?.parityValid ? '#10B981' : '#EF4444', fontSize: `${stateSize}px`}}
               >
-                {arr?.state ?? 'STARTED'}
+                {arr?.state ?? fallbackState}
               </span>
               <span className="font-semibold opacity-90 tabular-nums" style={{fontSize: `${capSize}px`}}>
                 {formatBytes(used, 1)} / {formatBytes(total, 1)}
@@ -709,7 +721,7 @@ export function LcdWidgetRenderer({
               <div style={{width: `${pct}%`, backgroundColor: widget.accentColor}} className="h-full" />
             </div>
             <div className="flex justify-between opacity-75 leading-tight" style={{fontSize: `${footerSize}px`}}>
-              <span>Parity: {arr?.parityValid ? 'Valid' : 'Degraded'}</span>
+              <span>{statusSummary}</span>
               <span>Free: {formatBytes(arr?.freeBytes ?? 0, 1)}</span>
             </div>
           </div>
@@ -729,7 +741,7 @@ export function LcdWidgetRenderer({
               <div className="opacity-60" style={{fontSize: `${itemSize}px`}}>No running containers</div>
             ) : (
               running.map((c) => {
-                const iconUrl = dockerIcons?.[c.name];
+                const iconUrl = dockerIcons?.[c.name] || resolveAppIconDataUri(c.name, c.image);
                 return (
                   <div
                     key={c.id}
@@ -768,6 +780,119 @@ export function LcdWidgetRenderer({
                 );
               })
             )}
+          </div>
+        );
+      })()}
+
+      {widget.type === 'vm_list' && (() => {
+        const itemSize = Math.round(14 * Math.min(1.25, scale));
+        const statSize = Math.round(12.5 * Math.min(1.25, scale));
+        const rowStep = Math.round(itemSize * 1.85);
+        const maxRows = Math.min(widget.maxItems ?? 5, Math.max(1, Math.floor((bodyH + 2) / rowStep)));
+        const vms = (telemetry?.vms ?? []).slice(0, maxRows);
+        return (
+          <div className="flex flex-col gap-1.5 flex-1 min-h-0 overflow-hidden">
+            {vms.length === 0 ? (
+              <div className="opacity-60" style={{fontSize: `${itemSize}px`}}>No virtual machines found</div>
+            ) : (
+              vms.map((vm) => {
+                const badgeCol =
+                  vm.state === 'running' ? '#10B981' : vm.state === 'paused' ? '#F59E0B' : '#64748B';
+                const stateText =
+                  vm.state === 'running' ? 'RUN' : vm.state === 'paused' ? 'PAUSE' : 'OFF';
+                const ramText =
+                  vm.memoryMB >= 1024
+                    ? `${(vm.memoryMB / 1024).toFixed(vm.memoryMB % 1024 === 0 ? 0 : 1)}G`
+                    : `${vm.memoryMB}M`;
+                const rightStr =
+                  vm.state === 'running'
+                    ? `${vm.vcpus}c · ${ramText} · ${vm.cpuPercent.toFixed(0)}%`
+                    : `${vm.vcpus}c · ${ramText}`;
+                return (
+                  <div
+                    key={vm.id}
+                    className="flex items-center justify-between gap-2 leading-tight"
+                    style={{fontSize: `${itemSize}px`, minHeight: `${Math.round(itemSize * 1.35)}px`}}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <span
+                        className="rounded-sm font-bold uppercase flex items-center justify-center shrink-0 px-1.5"
+                        style={{
+                          minWidth: `${Math.round(itemSize * 2.9)}px`,
+                          height: `${Math.round(itemSize * 1.15)}px`,
+                          fontSize: `${Math.round(itemSize * 0.68)}px`,
+                          backgroundColor: hexToRgba(badgeCol, 0.22),
+                          color: badgeCol,
+                        }}
+                      >
+                        {stateText}
+                      </span>
+                      <span className="truncate opacity-95">{vm.name}</span>
+                    </div>
+                    <span className="opacity-75 tabular-nums shrink-0" style={{fontSize: `${statSize}px`}}>
+                      {rightStr}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        );
+      })()}
+
+      {widget.type === 'alerts_status' && (() => {
+        const summary = collectSystemAlerts(telemetry);
+        const statusCol =
+          summary.errorCount > 0 ? '#EF4444' : summary.totalCount > 0 ? '#F59E0B' : '#10B981';
+        const heroSize = Math.round(Math.max(18, Math.min(26, bodyH * 0.22)) * uiScale);
+        const itemSize = Math.round(13 * Math.min(1.2, scale));
+        const rowStep = Math.round(itemSize * 1.65);
+        const maxRows = Math.min(
+          widget.maxItems ?? 4,
+          Math.max(1, Math.floor((bodyH - heroSize - 16) / rowStep))
+        );
+        return (
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+            <div className="flex items-baseline justify-between gap-2 mb-2 shrink-0">
+              <span className="font-bold leading-none" style={{color: statusCol, fontSize: `${heroSize}px`}}>
+                {summary.statusLabel}
+              </span>
+              <span className="font-semibold opacity-80 tabular-nums shrink-0" style={{fontSize: `${itemSize}px`}}>
+                {summary.errorCount} ERR · {summary.warningCount} WARN
+              </span>
+            </div>
+            <div className="flex flex-col gap-1.5 flex-1 min-h-0 overflow-hidden">
+              {summary.items.length === 0 ? (
+                <div style={{fontSize: `${itemSize}px`, color: '#10B981', opacity: 0.9}}>
+                  No SMART, pool, thermal, or UPS warnings
+                </div>
+              ) : (
+                summary.items.slice(0, maxRows).map((al, idx) => {
+                  const col = al.severity === 'error' ? '#EF4444' : '#F59E0B';
+                  return (
+                    <div
+                      key={`${al.title}-${idx}`}
+                      className="flex items-center justify-between gap-2 leading-tight"
+                      style={{fontSize: `${itemSize}px`}}
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{backgroundColor: col}}
+                        />
+                        <span className="truncate opacity-95">{al.title}</span>
+                      </div>
+                      <span
+                        className="shrink-0 tabular-nums font-medium"
+                        style={{color: col, fontSize: `${Math.round(itemSize * 0.9)}px`}}
+                      >
+                        {al.detail}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         );
       })()}

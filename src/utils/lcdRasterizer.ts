@@ -1,6 +1,8 @@
 import {LCD_HEIGHT, LCD_WIDTH} from '../presets.ts';
 import type {ExposedEntity, HomeAssistantEntity, LcdScreen, TelemetrySnapshot} from '../types.ts';
+import {resolveAppIconDataUri} from './appIcons.ts';
 import {formatBytes, hexToRgba} from './format.ts';
+import {collectSystemAlerts} from './systemAlerts.ts';
 
 async function loadImageSafe(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -122,7 +124,7 @@ export async function rasterizeScreenToRgbaBase64(
       const running = telemetry.containers.filter((c) => c.state === 'running').slice(0, maxRows);
       let rowY = headerBottom + itemSize + 2;
       for (const c of running) {
-        const iconUrl = dockerIcons[c.name];
+        const iconUrl = dockerIcons[c.name] || resolveAppIconDataUri(c.name, c.image);
         if (iconUrl) {
           const iconImg = await loadImageSafe(iconUrl);
           if (iconImg) {
@@ -178,10 +180,20 @@ export async function rasterizeScreenToRgbaBase64(
       );
       valueText = `${pct}% (${formatBytes(telemetry?.system?.ramUsedBytes ?? 0, 1)})`;
     } else if (w.type === 'array_status') {
-      valueText = `${telemetry?.array?.state ?? 'STARTED'} · ${formatBytes(telemetry?.array?.usedBytes ?? 0, 1)}`;
+      const storageType = telemetry?.storageType ?? 'unraid_array';
+      const fallbackState =
+        storageType === 'zfs_pools' ? 'ONLINE' : storageType === 'linux_volumes' ? 'ACTIVE' : 'STARTED';
+      valueText = `${telemetry?.array?.state ?? fallbackState} · ${formatBytes(telemetry?.array?.usedBytes ?? 0, 1)}`;
     } else if (w.type === 'ha_entity') {
       const ent = haEntities.find((e) => e.entity_id === w.haEntityId);
       valueText = ent ? `${ent.state} ${ent.attributes.unit_of_measurement ?? ''}`.trim() : 'N/A';
+    } else if (w.type === 'vm_list') {
+      const running = (telemetry?.vms ?? []).filter((v) => v.state === 'running').length;
+      const total = telemetry?.vms?.length ?? 0;
+      valueText = `${running}/${total} VMs Running`;
+    } else if (w.type === 'alerts_status') {
+      const summary = collectSystemAlerts(telemetry);
+      valueText = `${summary.statusLabel} (${summary.errorCount}E/${summary.warningCount}W)`;
     } else if (w.type === 'custom_text') {
       valueText = (w.customText || w.title).replace(/\{\{([^}]+)\}\}/g, (_m, id: string) => {
         const ent = exposedEntities.find((e) => e.id === id.trim());

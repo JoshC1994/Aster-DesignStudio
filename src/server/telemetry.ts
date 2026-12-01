@@ -16,6 +16,7 @@ import type {
   GpuInfo,
   HomeAssistantEntity,
   HostSensorReading,
+  IntegrationSettings,
   NetworkInterfaceInfo,
   ServerTaskInfo,
   ShareInfo,
@@ -1103,9 +1104,38 @@ function readLocalGpus(): GpuInfo[] {
   return gpus;
 }
 
+function readUnraidDockerUpdateMap(): Record<string, boolean> {
+  const map: Record<string, boolean> = {};
+  const candidates = ['/var/lib/docker/unraid-update-status.json', '/host/var/lib/docker/unraid-update-status.json'];
+  for (const filePath of candidates) {
+    try {
+      if (!fs.existsSync(filePath)) continue;
+      const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Record<
+        string,
+        {local?: string; remote?: string; status?: string | boolean; updateAvailable?: boolean}
+      >;
+      if (!raw || typeof raw !== 'object') continue;
+      for (const [imageKey, info] of Object.entries(raw)) {
+        if (!info || typeof info !== 'object') continue;
+        const hasUpdate =
+          Boolean(info.updateAvailable) ||
+          info.status === 'false' ||
+          info.status === false ||
+          (Boolean(info.local && info.remote) && info.local !== info.remote);
+        map[imageKey.toLowerCase()] = hasUpdate;
+      }
+      break;
+    } catch {
+      // ignore unreadable update status
+    }
+  }
+  return map;
+}
+
 async function readLocalDockerSocket(): Promise<DockerContainerInfo[]> {
   const sockPath = '/var/run/docker.sock';
   if (!fs.existsSync(sockPath)) return [];
+  const updateMap = readUnraidDockerUpdateMap();
   return new Promise((resolve) => {
     const req = http.request(
       {
@@ -1127,25 +1157,33 @@ async function readLocalDockerSocket(): Promise<DockerContainerInfo[]> {
               Image: string;
               State: string;
               Status: string;
+              Labels?: Record<string, string>;
               Ports?: Array<{PublicPort?: number}>;
             }>;
             resolve(
-              list.map((c) => ({
-                id: c.Id.slice(0, 12),
-                name: (c.Names?.[0] || c.Id.slice(0, 12)).replace(/^\//, ''),
-                image: c.Image,
-                state: c.State === 'running' ? 'running' : c.State === 'paused' ? 'paused' : 'exited',
-                statusText: c.Status,
-                cpuPercent: 0,
-                memUsedMB: 0,
-                memLimitMB: 0,
-                ports:
-                  c.Ports?.filter((p) => p.PublicPort)
-                    .map((p) => String(p.PublicPort))
-                    .slice(0, 3)
-                    .join(', ') || '-',
-                updateAvailable: false,
-              }))
+              list.map((c) => {
+                const imgLower = (c.Image || '').toLowerCase();
+                const updateAvailable =
+                  Boolean(updateMap[imgLower]) ||
+                  Boolean(updateMap[imgLower.split(':')[0]]) ||
+                  Boolean(c.Labels?.['com.centurylinklabs.watchtower.update-available'] === 'true');
+                return {
+                  id: c.Id.slice(0, 12),
+                  name: (c.Names?.[0] || c.Id.slice(0, 12)).replace(/^\//, ''),
+                  image: c.Image,
+                  state: c.State === 'running' ? 'running' : c.State === 'paused' ? 'paused' : 'exited',
+                  statusText: c.Status,
+                  cpuPercent: 0,
+                  memUsedMB: 0,
+                  memLimitMB: 0,
+                  ports:
+                    c.Ports?.filter((p) => p.PublicPort)
+                      .map((p) => String(p.PublicPort))
+                      .slice(0, 3)
+                      .join(', ') || '-',
+                  updateAvailable,
+                };
+              })
             );
           } catch {
             resolve([]);
@@ -1158,21 +1196,215 @@ async function readLocalDockerSocket(): Promise<DockerContainerInfo[]> {
   });
 }
 
-async function readLocalDisks(): Promise<{disks: DiskInfo[]; totalBytes: number; usedBytes: number; freeBytes: number}> {
+async function readLocalHostVms(): Promise<VmInfo[]> {
+  const vmMap = new Map<string, VmInfo>();
+
+  // 1. Query virsh if installed inside host/container
+  if (hasBinaryInPath('virsh')) {
+    try {
+      const {stdout} = await execFileAsync('virsh', ['list', '--all'], {encoding: 'utf8', timeout: 1400});
+      for (const line of stdout.split('\n').slice(2)) {
+        const trimmed = line.trim();
+        if (!trimmed || /^-+$/.test(trimmed)) continue;
+        const m = trimmed.match(/^(\d+|-)\s+(.+?)\s{2,}(running|paused|shut off|idle|crashed|pmsuspended)$/i);
+        if (!m) continue;
+        const name = m[2].trim();
+        const rawState = m[3].toLowerCase();
+        const state: VmInfo['state'] =
+          rawState === 'running' ? 'running' : rawState === 'paused' || rawState === 'pmsuspended' ? 'paused' : 'shutoff';
+        vmMap.set(name.toLowerCase(), {
+          id: `vm-${name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')}`,
+          name,
+          state,
+          vcpus: 2,
+          memoryMB: 4096,
+          cpuPercent: 0,
+        });
+      }
+    } catch {
+      // ignore if libvirt socket unavailable
+    }
+  }
+
+  // 2. Read libvirt domain XML configs if mounted (e.g. Unraid /etc/libvirt/qemu)
+  for (const xmlDir of ['/etc/libvirt/qemu', '/host/etc/libvirt/qemu']) {
+    try {
+      if (!fs.existsSync(xmlDir)) continue;
+      for (const file of fs.readdirSync(xmlDir)) {
+        if (!file.endsWith('.xml')) continue;
+        const xml = fs.readFileSync(`${xmlDir}/${file}`, 'utf8');
+        const nameMatch = xml.match(/<name>([^<]+)<\/name>/);
+        const vmName = (nameMatch?.[1] || file.replace(/\.xml$/i, '')).trim();
+        if (!vmName) continue;
+        const vcpuMatch = xml.match(/<vcpu[^>]*>(\d+)<\/vcpu>/);
+        const memMatch = xml.match(/<memory[^>]*unit=['"]?([a-zA-Z]+)['"]?[^>]*>(\d+)<\/memory>/);
+        let memoryMB = 4096;
+        if (memMatch) {
+          const val = Number(memMatch[2]) || 0;
+          const unit = memMatch[1].toLowerCase();
+          memoryMB = unit.startsWith('g') ? val * 1024 : unit.startsWith('k') ? Math.round(val / 1024) : val;
+        }
+        const key = vmName.toLowerCase();
+        const existing = vmMap.get(key);
+        const pidRunning =
+          fs.existsSync(`/var/run/libvirt/qemu/${vmName}.pid`) ||
+          fs.existsSync(`/run/libvirt/qemu/${vmName}.pid`);
+        vmMap.set(key, {
+          id: existing?.id ?? `vm-${key.replace(/[^a-z0-9_-]+/g, '-')}`,
+          name: vmName,
+          state: existing?.state ?? (pidRunning ? 'running' : 'shutoff'),
+          vcpus: vcpuMatch ? Number(vcpuMatch[1]) || 2 : existing?.vcpus ?? 2,
+          memoryMB: memoryMB > 0 ? memoryMB : existing?.memoryMB ?? 4096,
+          cpuPercent: existing?.cpuPercent ?? 0,
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 3. Detect active QEMU processes in /proc (works whenever host PIDs are visible)
+  try {
+    if (fs.existsSync('/proc')) {
+      for (const entry of fs.readdirSync('/proc')) {
+        if (!/^\d+$/.test(entry)) continue;
+        try {
+          const rawCmd = fs.readFileSync(`/proc/${entry}/cmdline`, 'utf8');
+          if (!rawCmd.includes('qemu-system')) continue;
+          const args = rawCmd.split('\0').filter(Boolean);
+          let vmName = '';
+          let vcpus = 2;
+          let memoryMB = 4096;
+          for (let i = 0; i < args.length; i++) {
+            if (args[i] === '-name' && args[i + 1]) {
+              const g = args[i + 1].match(/guest=([^,]+)/);
+              vmName = (g ? g[1] : args[i + 1]).trim();
+            } else if (args[i] === '-smp' && args[i + 1]) {
+              const c = args[i + 1].match(/(\d+)/);
+              if (c) vcpus = Number(c[1]) || 2;
+            } else if (args[i] === '-m' && args[i + 1]) {
+              const m = args[i + 1].match(/^(\d+)([GMK])?/i);
+              if (m) {
+                const n = Number(m[1]) || 0;
+                const u = (m[2] || 'M').toUpperCase();
+                memoryMB = u === 'G' ? n * 1024 : u === 'K' ? Math.round(n / 1024) : n;
+              }
+            }
+          }
+          if (vmName) {
+            const key = vmName.toLowerCase();
+            vmMap.set(key, {
+              id: `vm-${key.replace(/[^a-z0-9_-]+/g, '-')}`,
+              name: vmName,
+              state: 'running',
+              vcpus,
+              memoryMB,
+              cpuPercent: 0,
+            });
+          }
+        } catch {
+          // ignore exited pid
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return Array.from(vmMap.values());
+}
+
+export interface LocalZfsArcStats {
+  sizeBytes: number;
+  sizeGb: number;
+  hitRatioPercent: number;
+}
+
+export function readLocalZfsArcStats(): LocalZfsArcStats | null {
+  try {
+    const arcPath = '/proc/spl/kstat/zfs/arcstats';
+    if (!fs.existsSync(arcPath)) return null;
+    const raw = fs.readFileSync(arcPath, 'utf8');
+    let sizeBytes = 0;
+    let hits = 0;
+    let misses = 0;
+    for (const line of raw.split('\n')) {
+      const m = line.match(/^\s*([a-zA-Z0-9_]+)\s+\d+\s+(\d+)/);
+      if (!m) continue;
+      if (m[1] === 'size') sizeBytes = Number(m[2]) || 0;
+      else if (m[1] === 'hits') hits = Number(m[2]) || 0;
+      else if (m[1] === 'misses') misses = Number(m[2]) || 0;
+    }
+    if (sizeBytes <= 0 && hits === 0 && misses === 0) return null;
+    const total = hits + misses;
+    return {
+      sizeBytes,
+      sizeGb: Number((sizeBytes / 1024 ** 3).toFixed(2)),
+      hitRatioPercent: total > 0 ? Number(((hits / total) * 100).toFixed(1)) : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function readHostReleaseHint(): {flavor: 'unraid' | 'truenas' | 'hexos' | 'linux'; label: string} {
+  try {
+    const candidateFiles = ['/host/etc/os-release', '/host/etc/version', '/etc/version'];
+    const combinedParts: string[] = [os.release()];
+    for (const f of candidateFiles) {
+      if (fs.existsSync(f)) {
+        combinedParts.push(fs.readFileSync(f, 'utf8').slice(0, 1024));
+      }
+    }
+    const blob = combinedParts.join('\n');
+    if (/hexos/i.test(blob)) {
+      return {flavor: 'hexos', label: 'HexOS'};
+    }
+    if (/truenas/i.test(blob)) {
+      const m = blob.match(/TrueNAS[^\s\n"]*/i);
+      return {flavor: 'truenas', label: m ? m[0] : 'TrueNAS SCALE'};
+    }
+    if (/unraid/i.test(blob)) {
+      return {flavor: 'unraid', label: 'Unraid OS'};
+    }
+    if (fs.existsSync('/host/etc/os-release')) {
+      const pretty = blob.match(/PRETTY_NAME="([^"]+)"/);
+      if (pretty?.[1]) return {flavor: 'linux', label: pretty[1]};
+    }
+  } catch {
+    // ignore
+  }
+  return {flavor: 'linux', label: `${os.type()} ${os.release()}`};
+}
+
+async function readLocalDisks(arcHitRatio?: number): Promise<{
+  disks: DiskInfo[];
+  zfsPools: ZfsPoolInfo[];
+  totalBytes: number;
+  usedBytes: number;
+  freeBytes: number;
+}> {
   const disks: DiskInfo[] = [];
+  const zfsPoolMap = new Map<string, {sizeBytes: number; usedBytes: number}>();
   let totalBytes = 0;
   let usedBytes = 0;
   let freeBytes = 0;
 
   try {
     let output = '';
+    let hasTypeCol = true;
     try {
-      const res = await execFileAsync('df', ['-kP', '-x', 'tmpfs', '-x', 'devtmpfs', '-x', 'overlay'], {
-        encoding: 'utf8',
-        timeout: 1500,
-      });
+      const res = await execFileAsync(
+        'df',
+        ['-kPT', '-x', 'tmpfs', '-x', 'devtmpfs', '-x', 'overlay', '-x', 'squashfs'],
+        {
+          encoding: 'utf8',
+          timeout: 1500,
+        }
+      );
       output = res.stdout;
     } catch {
+      hasTypeCol = false;
       const res = await execFileAsync('df', ['-kP'], {encoding: 'utf8', timeout: 1500});
       output = res.stdout;
     }
@@ -1180,14 +1412,29 @@ async function readLocalDisks(): Promise<{disks: DiskInfo[]; totalBytes: number;
     const seen = new Set<string>();
     for (const line of lines) {
       const cols = line.trim().split(/\s+/);
-      if (cols.length < 6) continue;
+      if (cols.length < (hasTypeCol ? 7 : 6)) continue;
       const fsName = cols[0];
-      const sizeK = Number(cols[1]) * 1024;
-      const usedK = Number(cols[2]) * 1024;
-      const availK = Number(cols[3]) * 1024;
-      const mount = cols[5];
+      const fsType = hasTypeCol ? cols[1].toLowerCase() : '';
+      const sizeK = Number(cols[hasTypeCol ? 2 : 1]) * 1024;
+      const usedK = Number(cols[hasTypeCol ? 3 : 2]) * 1024;
+      const availK = Number(cols[hasTypeCol ? 4 : 3]) * 1024;
+      const mount = cols[hasTypeCol ? 6 : 5];
       if (!sizeK || seen.has(fsName + mount)) continue;
       seen.add(fsName + mount);
+
+      if (fsType === 'zfs') {
+        const poolName = fsName.split('/')[0] || 'tank';
+        const prev = zfsPoolMap.get(poolName);
+        // ZFS child datasets share pool free space; track largest reported size/sum cleanly
+        if (!prev) {
+          zfsPoolMap.set(poolName, {sizeBytes: sizeK, usedBytes: usedK});
+        } else {
+          zfsPoolMap.set(poolName, {
+            sizeBytes: Math.max(prev.sizeBytes, sizeK),
+            usedBytes: Math.max(prev.usedBytes, usedK),
+          });
+        }
+      }
 
       if (mount === '/' || mount.startsWith('/mnt')) {
         totalBytes += sizeK;
@@ -1199,11 +1446,11 @@ async function readLocalDisks(): Promise<{disks: DiskInfo[]; totalBytes: number;
         id: `local-${disks.length}`,
         name: mount === '/' ? 'Root Filesystem' : mount,
         device: fsName,
-        role: mount.includes('cache') ? 'cache' : 'data',
-        model: 'Linux Block Volume',
+        role: fsType === 'zfs' ? 'zfs' : mount.includes('cache') ? 'cache' : 'data',
+        model: fsType === 'zfs' ? 'ZFS Dataset' : 'Linux Block Volume',
         sizeBytes: sizeK,
         usedBytes: usedK,
-        tempC: 36,
+        tempC: 0,
         smartStatus: 'PASSED',
         spinState: 'active',
         readMBps: 0,
@@ -1215,7 +1462,16 @@ async function readLocalDisks(): Promise<{disks: DiskInfo[]; totalBytes: number;
     // ignore
   }
 
-  return {disks, totalBytes, usedBytes, freeBytes};
+  const zfsPools: ZfsPoolInfo[] = Array.from(zfsPoolMap.entries()).map(([name, cap]) => ({
+    name,
+    health: 'ONLINE',
+    sizeBytes: cap.sizeBytes,
+    usedBytes: cap.usedBytes,
+    arcHitRatio: arcHitRatio ?? 0,
+    dedupRatio: 1.0,
+  }));
+
+  return {disks, zfsPools, totalBytes, usedBytes, freeBytes};
 }
 
 function readUnraidEmhttpVars(): Record<string, string> {
@@ -1301,33 +1557,84 @@ function readUnraidDisksIni(): DiskInfo[] {
 }
 
 async function readSmbSessions(): Promise<ActiveSessionInfo[]> {
-  try {
-    const {stdout} = await execFileAsync('smbstatus', ['-b', '--json'], {encoding: 'utf8', timeout: 1200});
-    const parsed = JSON.parse(stdout) as {
-      sessions?: Record<
-        string,
-        {username?: string; remote_machine?: string; protocol_version?: string; session_id?: string}
-      >;
-    };
-    if (!parsed.sessions) return [];
-    return Object.entries(parsed.sessions).map(([id, s]) => ({
-      id,
-      username: s.username || 'smbuser',
-      protocol: 'SMB3_11',
-      clientIp: s.remote_machine || 'LAN',
-      shareOrPath: '/mnt/user',
-      openFiles: 1,
-      durationSec: 60,
-      throughputMBps: 0,
-    }));
-  } catch {
-    return [];
+  const list: ActiveSessionInfo[] = [];
+  if (hasBinaryInPath('smbstatus')) {
+    try {
+      const {stdout} = await execFileAsync('smbstatus', ['-b', '--json'], {encoding: 'utf8', timeout: 1200});
+      const parsed = JSON.parse(stdout) as {
+        sessions?: Record<
+          string,
+          {username?: string; remote_machine?: string; protocol_version?: string; session_id?: string}
+        >;
+      };
+      if (parsed.sessions) {
+        for (const [id, s] of Object.entries(parsed.sessions)) {
+          list.push({
+            id,
+            username: s.username || 'smbuser',
+            protocol: 'SMB3_11',
+            clientIp: s.remote_machine || 'LAN',
+            shareOrPath: '/mnt/user',
+            openFiles: 1,
+            durationSec: 60,
+            throughputMBps: 0,
+          });
+        }
+      }
+    } catch {
+      // fallback below
+    }
   }
+  if (list.length === 0 && hasBinaryInPath('who')) {
+    try {
+      const {stdout} = await execFileAsync('who', [], {encoding: 'utf8', timeout: 1000});
+      for (const [idx, line] of stdout.trim().split('\n').entries()) {
+        const cols = line.trim().split(/\s+/);
+        if (!cols[0]) continue;
+        const hostMatch = line.match(/\(([^)]+)\)/);
+        list.push({
+          id: `tty-${idx}`,
+          username: cols[0],
+          protocol: 'SSH',
+          clientIp: hostMatch ? hostMatch[1] : cols[1] || 'local',
+          shareOrPath: cols[1] || '/dev/pts',
+          openFiles: 0,
+          durationSec: 60,
+          throughputMBps: 0,
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return list;
 }
 
-export async function getLocalHostTelemetry(haConnected: boolean): Promise<TelemetrySnapshot> {
+export interface TrueNasPollData {
+  platform: 'truenas' | 'hexos';
+  hostname: string;
+  version: string;
+  alertsCount: number;
+  zfsPools: ZfsPoolInfo[];
+  disks: DiskInfo[];
+  containers: DockerContainerInfo[];
+  vms: VmInfo[];
+  tasks: ServerTaskInfo[];
+  upsConnected: boolean;
+  upsStatus: UpsInfo['status'];
+}
+
+export async function getLocalHostTelemetry(
+  haConnected: boolean,
+  options?: {
+    nasPlatform?: IntegrationSettings['nasPlatform'];
+    truenasData?: TrueNasPollData | null;
+  }
+): Promise<TelemetrySnapshot> {
   await refreshHostCliCacheIfNeeded();
 
+  const arcStats = readLocalZfsArcStats();
+  const osHint = readHostReleaseHint();
   const cpuPercent = readCpuPercentFromProc();
   const cpuDetails = readLocalCpuDetails();
   const mem = readProcMemInfo();
@@ -1337,27 +1644,66 @@ export async function getLocalHostTelemetry(haConnected: boolean): Promise<Telem
   const gpus = readLocalGpus();
   const emhttp = readUnraidEmhttpVars();
   const emhttpDisks = readUnraidDisksIni();
-  const [containers, localDisks, sessions] = await Promise.all([
+  const [dockerContainers, localStorage, sessions, localVms] = await Promise.all([
     readLocalDockerSocket(),
-    readLocalDisks(),
+    readLocalDisks(arcStats?.hitRatioPercent),
     readSmbSessions(),
+    readLocalHostVms(),
   ]);
   const ramPct = mem.total > 0 ? Math.round((mem.used / mem.total) * 100) : 0;
 
   pushHistoryPoint(cpuPercent, ramPct, net.rxMbps, net.txMbps);
 
+  const tn = options?.truenasData ?? null;
   const isUnraidHost = Object.keys(emhttp).length > 0 || emhttpDisks.length > 0;
-  const disks = emhttpDisks.length > 0 ? emhttpDisks : localDisks.disks;
+  const explicitPlatform = options?.nasPlatform && options.nasPlatform !== 'auto' ? options.nasPlatform : null;
+
+  let hostPlatform: Exclude<TelemetrySnapshot['hostPlatform'], undefined> = 'linux';
+  if (explicitPlatform) {
+    hostPlatform = explicitPlatform;
+  } else if (isUnraidHost) {
+    hostPlatform = 'unraid';
+  } else if (tn) {
+    hostPlatform = tn.platform;
+  } else if (osHint.flavor !== 'linux') {
+    hostPlatform = osHint.flavor;
+  }
+
+  const zfsPools: ZfsPoolInfo[] =
+    tn && tn.zfsPools.length > 0
+      ? tn.zfsPools.map((p) => ({
+          ...p,
+          arcHitRatio: arcStats ? arcStats.hitRatioPercent : p.arcHitRatio,
+        }))
+      : localStorage.zfsPools;
+
+  const disks: DiskInfo[] =
+    emhttpDisks.length > 0
+      ? emhttpDisks
+      : tn && tn.disks.length > 0
+        ? tn.disks
+        : localStorage.disks;
+
   const arrayDataDisks = emhttpDisks.filter((d) => d.role === 'data');
-  const totalBytes =
-    arrayDataDisks.length > 0
-      ? arrayDataDisks.reduce((a, d) => a + d.sizeBytes, 0)
-      : localDisks.totalBytes;
-  const usedBytes =
-    arrayDataDisks.length > 0
-      ? arrayDataDisks.reduce((a, d) => a + d.usedBytes, 0)
-      : localDisks.usedBytes;
-  const freeBytes = Math.max(0, totalBytes - usedBytes);
+  let totalBytes = localStorage.totalBytes;
+  let usedBytes = localStorage.usedBytes;
+  let freeBytes = localStorage.freeBytes;
+
+  if (arrayDataDisks.length > 0) {
+    totalBytes = arrayDataDisks.reduce((a, d) => a + d.sizeBytes, 0);
+    usedBytes = arrayDataDisks.reduce((a, d) => a + d.usedBytes, 0);
+    freeBytes = Math.max(0, totalBytes - usedBytes);
+  } else if (zfsPools.length > 0) {
+    totalBytes = zfsPools.reduce((a, p) => a + p.sizeBytes, 0);
+    usedBytes = zfsPools.reduce((a, p) => a + p.usedBytes, 0);
+    freeBytes = Math.max(0, totalBytes - usedBytes);
+  }
+
+  const storageType: TelemetrySnapshot['storageType'] = isUnraidHost
+    ? 'unraid_array'
+    : zfsPools.length > 0
+      ? 'zfs_pools'
+      : 'linux_volumes';
 
   const cpuTempC = hwmon.cpuTempC ?? 0;
   const cpuPowerW =
@@ -1365,6 +1711,8 @@ export async function getLocalHostTelemetry(haConnected: boolean): Promise<Telem
 
   const collectorTools: string[] = ['procfs', 'sysfs'];
   if (isUnraidHost) collectorTools.push('emhttp');
+  if (tn) collectorTools.push(tn.platform === 'hexos' ? 'hexos-api' : 'truenas-api');
+  if (arcStats) collectorTools.push('zfs-arc');
   if (hostCliCache.sensors?.available) collectorTools.push('lm-sensors');
   if (hostCliCache.nvidiaAvailable) collectorTools.push('nvidia-smi');
   if (hostCliCache.intelGpuTopAvailable) collectorTools.push('intel_gpu_top');
@@ -1405,20 +1753,87 @@ export async function getLocalHostTelemetry(haConnected: boolean): Promise<Telem
       lastRun: 'In progress',
     });
   }
+  if (tn?.tasks.length) {
+    localTasks.push(...tn.tasks);
+  }
+
+  // Merge local Docker containers with TrueNAS/HexOS Apps cleanly (avoiding duplicates by name)
+  const mergedContainers: DockerContainerInfo[] = [...dockerContainers];
+  if (tn?.containers.length) {
+    const existingNames = new Set(mergedContainers.map((c) => c.name.toLowerCase()));
+    for (const app of tn.containers) {
+      if (!existingNames.has(app.name.toLowerCase())) {
+        mergedContainers.push(app);
+      }
+    }
+  }
+
+  // Merge local libvirt/QEMU VMs with TrueNAS/HexOS VMs cleanly
+  const mergedVms: VmInfo[] = [...localVms];
+  if (tn?.vms.length) {
+    const existingVmNames = new Set(mergedVms.map((v) => v.name.toLowerCase()));
+    for (const vm of tn.vms) {
+      if (!existingVmNames.has(vm.name.toLowerCase())) {
+        mergedVms.push(vm);
+      }
+    }
+  }
+  if (localVms.length > 0) collectorTools.push('libvirt');
+
+  const allPoolsHealthy = zfsPools.length === 0 || zfsPools.every((p) => p.health === 'ONLINE');
+  const zfsScanTask = tn?.tasks.find((t) => t.status === 'running');
+  const arrayState: TelemetrySnapshot['array']['state'] = isUnraidHost
+    ? mdResync > 0
+      ? 'PARITY_SYNC'
+      : emhttp.mdState === 'STOPPED'
+        ? 'STOPPED'
+        : 'STARTED'
+    : storageType === 'zfs_pools'
+      ? zfsScanTask
+        ? 'SCRUBBING'
+        : allPoolsHealthy
+          ? 'ONLINE'
+          : 'DEGRADED'
+      : 'ACTIVE';
+
+  const osDisplayLabel =
+    hostPlatform === 'unraid'
+      ? emhttp.version
+        ? `Unraid OS ${emhttp.version}`
+        : 'Unraid OS'
+      : hostPlatform === 'hexos'
+        ? tn?.version
+          ? `HexOS (${tn.version})`
+          : 'HexOS'
+        : hostPlatform === 'truenas'
+          ? tn?.version || osHint.label || 'TrueNAS SCALE'
+          : osHint.label || `${os.type()} ${os.release()}`;
+
+  const sourceLabelPrefix =
+    hostPlatform === 'unraid'
+      ? 'Local Unraid Host'
+      : hostPlatform === 'hexos'
+        ? 'HexOS Host'
+        : hostPlatform === 'truenas'
+          ? 'TrueNAS SCALE Host'
+          : 'Local Linux / Docker Host';
 
   return {
     timestamp: Date.now(),
     sourceMode: 'local',
-    sourceLabel: isUnraidHost
-      ? `Local Unraid Host (${collectorTools.join(' + ')})`
-      : `Local Linux Host (${collectorTools.join(' + ')})`,
+    sourceLabel: `${sourceLabelPrefix} (${collectorTools.join(' + ')})`,
+    hostPlatform,
+    storageType,
+    alertsCount: tn?.alertsCount ?? 0,
     isRealUnraidHost: isUnraidHost || fs.existsSync('/var/run/docker.sock'),
     agentConnected: false,
+    truenasConnected: Boolean(tn),
     haConnected,
     collectorTools,
     system: {
-      hostname: emhttp.NAME || os.hostname(),
-      unraidVersion: emhttp.version ? `Unraid OS ${emhttp.version}` : `${os.type()} ${os.release()}`,
+      hostname: tn?.hostname || emhttp.NAME || os.hostname(),
+      osName: osDisplayLabel,
+      unraidVersion: osDisplayLabel,
       kernel: os.release(),
       uptimeSeconds: Math.floor(os.uptime()),
       cpuModel: cpuDetails.model,
@@ -1430,20 +1845,15 @@ export async function getLocalHostTelemetry(haConnected: boolean): Promise<Telem
       loadAvg: os.loadavg().map((v) => Number(v.toFixed(2))) as [number, number, number],
       ramTotalBytes: mem.total,
       ramUsedBytes: mem.used,
-      ramCachedBytes: mem.cached,
+      ramCachedBytes: arcStats ? arcStats.sizeBytes : mem.cached,
       swapTotalBytes: mem.swapTotal,
       swapUsedBytes: mem.swapUsed,
     },
     array: {
-      state:
-        mdResync > 0
-          ? 'PARITY_SYNC'
-          : emhttp.mdState === 'STOPPED'
-            ? 'STOPPED'
-            : 'STARTED',
-      parityValid: emhttp.mdResync === '0' || !emhttp.mdResync,
-      parityCheckRunning: mdResync > 0,
-      parityProgressPercent,
+      state: arrayState,
+      parityValid: isUnraidHost ? emhttp.mdResync === '0' || !emhttp.mdResync : allPoolsHealthy,
+      parityCheckRunning: isUnraidHost ? mdResync > 0 : Boolean(zfsScanTask),
+      parityProgressPercent: isUnraidHost ? parityProgressPercent : zfsScanTask?.progressPercent ?? 0,
       totalBytes,
       usedBytes,
       freeBytes,
@@ -1457,16 +1867,16 @@ export async function getLocalHostTelemetry(haConnected: boolean): Promise<Telem
       netTxSeries: [...historyBuffer.netTxSeries],
     },
     disks,
-    zfsPools: [],
+    zfsPools,
     shares: [],
-    containers,
-    vms: [],
+    containers: mergedContainers,
+    vms: mergedVms,
     sessions,
     tasks: localTasks,
     ups: {
-      connected: false,
-      model: 'No UPS detected on host',
-      status: 'ONLINE',
+      connected: tn?.upsConnected ?? false,
+      model: tn?.upsConnected ? 'NAS UPS Service Active' : 'No UPS detected on host',
+      status: tn?.upsStatus ?? 'ONLINE',
       loadPercent: 0,
       batteryPercent: 100,
       runtimeMinutes: 0,
@@ -1615,11 +2025,16 @@ export async function fetchAgentTelemetry(
     timestamp: Date.now(),
     sourceMode: 'agent',
     sourceLabel: `Unraid Management Agent (${base})`,
+    hostPlatform: 'unraid',
+    storageType: 'unraid_array',
+    alertsCount: 0,
     isRealUnraidHost: true,
     agentConnected: true,
+    truenasConnected: false,
     haConnected,
     system: {
       hostname: String(sys.hostname ?? 'Unraid-Server'),
+      osName: String(sys.unraid_version ?? 'Unraid OS 7.0.1'),
       unraidVersion: String(sys.unraid_version ?? 'Unraid OS 7.0.1'),
       kernel: String(sys.kernel ?? '6.6.68-Unraid'),
       uptimeSeconds: Number(sys.uptime_seconds ?? 86400),
@@ -1935,11 +2350,16 @@ export function getSimulationTelemetry(haConnected: boolean): TelemetrySnapshot 
     timestamp: Date.now(),
     sourceMode: 'auto',
     sourceLabel: 'Local Server Stats (Host + Unraid Profile)',
+    hostPlatform: 'simulation',
+    storageType: 'unraid_array',
+    alertsCount: 0,
     isRealUnraidHost: false,
     agentConnected: false,
+    truenasConnected: false,
     haConnected,
     system: {
       hostname: 'WTR-MAX-UNRAID',
+      osName: 'Unraid OS 7.0.1',
       unraidVersion: 'Unraid OS 7.0.1',
       kernel: '6.6.68-Unraid',
       uptimeSeconds: 1219420,
@@ -1988,7 +2408,32 @@ export function getSimulationTelemetry(haConnected: boolean): TelemetrySnapshot 
       {name: 'backups', usedBytes: 8.6 * 1024 ** 4, freeBytes: 26.5 * 1024 ** 4, cachePolicy: 'Yes', smbExported: true},
     ],
     containers,
-    vms: [],
+    vms: [
+      {
+        id: 'vm-haos',
+        name: 'HomeAssistant-OS',
+        state: 'running',
+        vcpus: 2,
+        memoryMB: 4096,
+        cpuPercent: Number((4.2 + Math.sin(t * 0.4) * 1.1).toFixed(1)),
+      },
+      {
+        id: 'vm-ubuntu',
+        name: 'Ubuntu-Docker-Host',
+        state: 'running',
+        vcpus: 4,
+        memoryMB: 8192,
+        cpuPercent: Number((7.5 + Math.cos(t * 0.35) * 2.2).toFixed(1)),
+      },
+      {
+        id: 'vm-win11',
+        name: 'Windows-11-Workstation',
+        state: 'shutoff',
+        vcpus: 8,
+        memoryMB: 16384,
+        cpuPercent: 0,
+      },
+    ],
     sessions,
     tasks,
     ups: {
@@ -2213,6 +2658,342 @@ export async function fetchHomeAssistantEntities(
   }
 }
 
+const TRUENAS_TIMEOUT_MS = 6000;
+const TRUENAS_MAX_BYTES = 8 * 1024 * 1024;
+
+export function normalizeTrueNasBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return trimmed;
+    }
+    let cleanPath = parsed.pathname.replace(/\/+$/, '');
+    cleanPath = cleanPath.replace(/\/api\/v2\.0(?:\/.*)?$/i, '');
+    cleanPath = cleanPath.replace(/\/ui(?:\/.*)?$/i, '');
+    parsed.pathname = cleanPath || '/';
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.toString().replace(/\/+$/, '');
+  } catch {
+    return trimmed.replace(/\/api\/v2\.0(?:\/.*)?$/i, '');
+  }
+}
+
+export function formatTrueNasFetchError(err: unknown, rawUrl: string): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  let hostname = '';
+  try {
+    hostname = new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    // ignore invalid URL
+  }
+  if (err instanceof Error && (err.name === 'AbortError' || /abort/i.test(msg))) {
+    return 'TrueNAS / HexOS API request timed out after 6s. Check URL and LAN connectivity.';
+  }
+  if (/SELF_SIGNED|UNABLE_TO_VERIFY_LEAF_SIGNATURE|CERT_|certificate/i.test(msg)) {
+    return `TrueNAS / HexOS TLS certificate could not be verified (${hostname || 'host'}). Use http:// if enabled in General Settings, or configure a trusted LAN certificate.`;
+  }
+  if (/DNS resolution failed|DNS returned no addresses/i.test(msg)) {
+    if (hostname.endsWith('.local')) {
+      return `Could not resolve "${hostname}" inside Docker. Use your NAS LAN IP (e.g. http://192.168.1.50).`;
+    }
+    return msg;
+  }
+  if (/SSRF|blocked|scheme|Invalid URL|embedded credentials|hostname is missing/i.test(msg)) {
+    return msg;
+  }
+  return `Unable to reach TrueNAS / HexOS API${hostname ? ` (${hostname})` : ''}. Check URL and API Key.`;
+}
+
+async function fetchTrueNasJson<T = unknown>(
+  url: string,
+  apiKey: string,
+  options?: {method?: 'GET' | 'POST'; body?: string; timeoutMs?: number}
+): Promise<{ok: boolean; status: number; data: T | null}> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${apiKey.trim()}`,
+    Accept: 'application/json',
+  };
+  if (options?.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const res = await safeOutboundFetch(url, {
+    method: options?.method ?? 'GET',
+    body: options?.body,
+    headers,
+    timeoutMs: options?.timeoutMs ?? TRUENAS_TIMEOUT_MS,
+    maxBytes: TRUENAS_MAX_BYTES,
+  });
+  if (!res.ok) {
+    return {ok: false, status: res.status, data: null};
+  }
+  try {
+    const parsed = JSON.parse(res.bodyBuffer.toString('utf8')) as T;
+    return {ok: true, status: res.status, data: parsed};
+  } catch {
+    return {ok: false, status: res.status, data: null};
+  }
+}
+
+export async function fetchTrueNasData(
+  enabled: boolean,
+  rawUrl: string,
+  apiKey: string,
+  preferredPlatform: IntegrationSettings['nasPlatform'] = 'auto'
+): Promise<{connected: boolean; data: TrueNasPollData | null; error: string | null}> {
+  if (!enabled) {
+    return {connected: false, data: null, error: null};
+  }
+  if (!rawUrl.trim()) {
+    return {connected: false, data: null, error: 'TrueNAS / HexOS URL is empty.'};
+  }
+  if (!apiKey.trim()) {
+    return {connected: false, data: null, error: 'TrueNAS / HexOS API Key is missing.'};
+  }
+
+  const base = normalizeTrueNasBaseUrl(rawUrl);
+  try {
+    const sysRes = await fetchTrueNasJson<Record<string, unknown>>(`${base}/api/v2.0/system/info`, apiKey);
+    if (!sysRes.ok) {
+      if (sysRes.status === 401) {
+        return {
+          connected: false,
+          data: null,
+          error: 'TrueNAS / HexOS rejected the API Key (HTTP 401). Generate a valid key in TrueNAS Settings -> API Keys.',
+        };
+      }
+      if (sysRes.status === 403) {
+        return {
+          connected: false,
+          data: null,
+          error: 'TrueNAS / HexOS denied access (HTTP 403). Check API key permissions.',
+        };
+      }
+      if (sysRes.status === 404) {
+        return {
+          connected: false,
+          data: null,
+          error: 'TrueNAS /api/v2.0/system/info returned HTTP 404. Use base URL without /api/v2.0.',
+        };
+      }
+      return {
+        connected: false,
+        data: null,
+        error: `TrueNAS / HexOS API returned HTTP ${sysRes.status}.`,
+      };
+    }
+
+    const sysInfo = sysRes.data || {};
+    const [poolRes, diskRes, alertRes, vmRes, serviceRes, appRes] = await Promise.all([
+      fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/pool`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
+      fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/disk`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
+      fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/alert/list`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
+      fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/vm`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
+      fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/service`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
+      fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/app`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
+    ]);
+
+    let resolvedAppsRaw: unknown[] = Array.isArray(appRes.data) ? appRes.data : [];
+    if (!appRes.ok) {
+      const chartRes = await fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/chart/release`, apiKey).catch(() => ({
+        ok: false,
+        status: 0,
+        data: null,
+      }));
+      if (Array.isArray(chartRes.data)) {
+        resolvedAppsRaw = chartRes.data;
+      }
+    }
+
+    let tempMap: Record<string, number> = {};
+    try {
+      const tempRes = await fetchTrueNasJson<Record<string, unknown>>(`${base}/api/v2.0/disk/temperatures`, apiKey, {
+        method: 'POST',
+        body: '{}',
+        timeoutMs: 3000,
+      });
+      if (tempRes.ok && tempRes.data && typeof tempRes.data === 'object') {
+        for (const [k, v] of Object.entries(tempRes.data)) {
+          const num = Number(v);
+          if (Number.isFinite(num) && num > 0) tempMap[k] = num;
+        }
+      }
+    } catch {
+      // disk temperatures endpoint is optional / best-effort
+    }
+
+    const versionStr = String(sysInfo.version ?? 'TrueNAS-SCALE');
+    const hostnameStr = String(sysInfo.hostname ?? 'truenas');
+    const osHint = readHostReleaseHint();
+    const detectedPlatform: 'truenas' | 'hexos' =
+      preferredPlatform === 'hexos' ||
+      /hexos/i.test(versionStr) ||
+      /hexos/i.test(String(sysInfo.system_product ?? '')) ||
+      osHint.flavor === 'hexos'
+        ? 'hexos'
+        : 'truenas';
+
+    const rawPools = Array.isArray(poolRes.data) ? poolRes.data : [];
+    const tasks: ServerTaskInfo[] = [];
+    const zfsPools: ZfsPoolInfo[] = rawPools
+      .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
+      .map((p) => {
+        const name = String(p.name ?? 'tank');
+        const statusUpper = String(p.status ?? 'ONLINE').toUpperCase();
+        const health: ZfsPoolInfo['health'] =
+          statusUpper === 'DEGRADED'
+            ? 'DEGRADED'
+            : statusUpper === 'FAULTED' || statusUpper === 'OFFLINE' || statusUpper === 'UNAVAIL'
+              ? 'FAULTED'
+              : 'ONLINE';
+        const props = (p.properties && typeof p.properties === 'object' ? p.properties : {}) as Record<
+          string,
+          {parsed?: unknown}
+        >;
+        const sizeBytes = Number(p.size ?? props.size?.parsed ?? 0) || 0;
+        const freeBytes = Number(p.free ?? props.free?.parsed ?? 0) || 0;
+        const allocatedRaw = p.allocated ?? props.allocated?.parsed;
+        const usedBytes =
+          allocatedRaw !== undefined && allocatedRaw !== null
+            ? Number(allocatedRaw) || 0
+            : Math.max(0, sizeBytes - freeBytes);
+
+        const scan = p.scan && typeof p.scan === 'object' ? (p.scan as Record<string, unknown>) : null;
+        if (scan && String(scan.state ?? '').toUpperCase() === 'SCANNING') {
+          const pct = Number(scan.percentage ?? 0) || 0;
+          tasks.push({
+            id: `zfs-scan-${name}`,
+            name: `ZFS ${String(scan.function ?? 'SCRUB')} (${name})`,
+            category: 'parity',
+            status: 'running',
+            progressPercent: Number(pct.toFixed(1)),
+            speedText: 'Scanning pool',
+            etaText: 'In progress',
+            schedule: 'ZFS Pool Maintenance',
+            lastRun: 'In progress',
+          });
+        }
+
+        return {
+          name,
+          health,
+          sizeBytes,
+          usedBytes: sizeBytes > 0 ? Math.min(sizeBytes, usedBytes) : usedBytes,
+          arcHitRatio: 0,
+          dedupRatio: 1.0,
+        };
+      });
+
+    const rawDisks = Array.isArray(diskRes.data) ? diskRes.data : [];
+    const disks: DiskInfo[] = rawDisks
+      .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === 'object'))
+      .map((d, idx) => {
+        const devName = String(d.name ?? d.devname ?? `disk${idx}`);
+        const diskType = String(d.type ?? '').toUpperCase();
+        const poolName = typeof d.pool === 'string' && d.pool ? d.pool : '';
+        const tempFromMap = tempMap[devName] ?? tempMap[devName.replace(/^\/dev\//, '')];
+        const tempDirect = Number(d.temperature ?? 0);
+        const tempC =
+          Number.isFinite(tempFromMap) && tempFromMap > 0
+            ? tempFromMap
+            : Number.isFinite(tempDirect) && tempDirect > 0
+              ? tempDirect
+              : 0;
+        return {
+          id: devName.replace(/[^a-zA-Z0-9_-]/g, '_'),
+          name: poolName ? `${devName} (${poolName})` : devName,
+          device: devName.startsWith('/dev/') ? devName : `/dev/${devName}`,
+          role: poolName ? 'zfs' : diskType === 'SSD' ? 'cache' : 'data',
+          model: String(d.model ?? d.description ?? (diskType || 'ZFS Drive')).trim(),
+          sizeBytes: Number(d.size ?? 0) || 0,
+          usedBytes: 0,
+          tempC,
+          smartStatus: 'PASSED',
+          spinState: 'active',
+          readMBps: 0,
+          writeMBps: 0,
+          errors: 0,
+        };
+      });
+
+    const rawAlerts = Array.isArray(alertRes.data) ? alertRes.data : [];
+    const alertsCount = rawAlerts.filter((a) => {
+      if (!a || typeof a !== 'object') return false;
+      return !(a as Record<string, unknown>).dismissed;
+    }).length;
+
+    const containers: DockerContainerInfo[] = resolvedAppsRaw
+      .filter((a): a is Record<string, unknown> => Boolean(a && typeof a === 'object'))
+      .map((a) => {
+        const name = String(a.name ?? a.id ?? 'app');
+        const stateRaw = String(a.state ?? a.status ?? '').toUpperCase();
+        const isRunning = stateRaw === 'RUNNING' || stateRaw === 'ACTIVE' || stateRaw === 'DEPLOYING';
+        const metadata = (a.metadata && typeof a.metadata === 'object' ? a.metadata : {}) as Record<string, unknown>;
+        return {
+          id: `app-${String(a.id ?? name)}`,
+          name,
+          image: String(a.human_version ?? metadata.app_version ?? a.catalog ?? 'TrueNAS App'),
+          state: isRunning ? 'running' : 'exited',
+          statusText: stateRaw || 'unknown',
+          cpuPercent: 0,
+          memUsedMB: 0,
+          memLimitMB: 0,
+          ports: '-',
+          updateAvailable: Boolean(a.upgrade_available ?? a.update_available),
+        };
+      });
+
+    const rawVms = Array.isArray(vmRes.data) ? vmRes.data : [];
+    const vms: VmInfo[] = rawVms
+      .filter((v): v is Record<string, unknown> => Boolean(v && typeof v === 'object'))
+      .map((v) => {
+        const st = (v.status && typeof v.status === 'object' ? v.status : {}) as Record<string, unknown>;
+        const stateStr = String(st.state ?? 'STOPPED').toUpperCase();
+        return {
+          id: `vm-${String(v.id ?? v.name ?? 'vm')}`,
+          name: String(v.name ?? 'VM'),
+          state: stateStr === 'RUNNING' ? 'running' : 'shutoff',
+          vcpus: Number(v.vcpus ?? 1) || 1,
+          memoryMB: Number(v.memory ?? 0) || 0,
+          cpuPercent: 0,
+        };
+      });
+
+    const rawServices = Array.isArray(serviceRes.data) ? serviceRes.data : [];
+    const upsService = rawServices.find(
+      (s): s is Record<string, unknown> =>
+        Boolean(s && typeof s === 'object' && String((s as Record<string, unknown>).service ?? '').toLowerCase() === 'ups')
+    );
+    const upsConnected = Boolean(upsService && String(upsService.state ?? '').toUpperCase() === 'RUNNING');
+
+    return {
+      connected: true,
+      error: null,
+      data: {
+        platform: detectedPlatform,
+        hostname: hostnameStr,
+        version: versionStr,
+        alertsCount,
+        zfsPools,
+        disks,
+        containers,
+        vms,
+        tasks,
+        upsConnected,
+        upsStatus: 'ONLINE',
+      },
+    };
+  } catch (err) {
+    return {
+      connected: false,
+      data: null,
+      error: formatTrueNasFetchError(err, base),
+    };
+  }
+}
+
 export function getByJsonPath(obj: unknown, dotPath?: string): string | number | null {
   if (!dotPath) {
     if (typeof obj === 'string' || typeof obj === 'number') return obj;
@@ -2270,6 +3051,9 @@ export interface IntegrationPollCache {
   haConnected: boolean;
   haError: string | null;
   haEntities: HomeAssistantEntity[];
+  truenasConnected: boolean;
+  truenasError: string | null;
+  truenasData: TrueNasPollData | null;
   customConnections: CustomConnection[];
 }
 
@@ -2278,6 +3062,9 @@ let cachedIntegrationPoll: IntegrationPollCache = {
   haConnected: false,
   haError: null,
   haEntities: [],
+  truenasConnected: false,
+  truenasError: null,
+  truenasData: null,
   customConnections: [],
 };
 let integrationPollTimer: NodeJS.Timeout | null = null;
@@ -2300,9 +3087,19 @@ export async function refreshIntegrationsCache(cfg: StudioConfig): Promise<Integ
   }
   const promise = (async () => {
     try {
-      const {haEnabled, haUrl, haToken, customConnections} = cfg.integrations;
-      const [haRes, polledCustom] = await Promise.all([
+      const {
+        haEnabled,
+        haUrl,
+        haToken,
+        truenasEnabled = false,
+        truenasUrl = '',
+        truenasApiKey = '',
+        nasPlatform = 'auto',
+        customConnections,
+      } = cfg.integrations;
+      const [haRes, tnRes, polledCustom] = await Promise.all([
         fetchHomeAssistantEntities(haEnabled, haUrl, haToken),
+        fetchTrueNasData(Boolean(truenasEnabled), truenasUrl, truenasApiKey, nasPlatform),
         pollCustomConnections(customConnections),
       ]);
       const next: IntegrationPollCache = {
@@ -2310,6 +3107,9 @@ export async function refreshIntegrationsCache(cfg: StudioConfig): Promise<Integ
         haConnected: haRes.connected,
         haError: haRes.error,
         haEntities: haRes.entities,
+        truenasConnected: tnRes.connected,
+        truenasError: tnRes.error,
+        truenasData: tnRes.data,
         customConnections: polledCustom,
       };
       if (epochAtStart === integrationConfigEpoch) {
@@ -2357,6 +3157,9 @@ function hasRealHostHardwarePaths(): boolean {
     if (fs.existsSync('/var/local/emhttp/var.ini') || fs.existsSync('/var/local/emhttp/disks.ini')) {
       return true;
     }
+    if (fs.existsSync('/proc/spl/kstat/zfs/arcstats')) {
+      return true;
+    }
     if (fs.existsSync('/var/run/docker.sock')) {
       return true;
     }
@@ -2377,7 +3180,11 @@ export async function resolveTelemetry(
   agentEnabled: boolean,
   agentUrl: string,
   agentToken: string,
-  haConnected: boolean
+  haConnected: boolean,
+  options?: {
+    nasPlatform?: IntegrationSettings['nasPlatform'];
+    truenasData?: TrueNasPollData | null;
+  }
 ): Promise<TelemetrySnapshot> {
   // 1. Check Unraid Management Agent first if configured and enabled
   if (agentEnabled && agentUrl) {
@@ -2389,13 +3196,22 @@ export async function resolveTelemetry(
     return getSimulationTelemetry(haConnected);
   }
 
-  // 2. Use real host telemetry whenever running on Unraid or Linux with real host hardware paths
-  if (sourceMode === 'local' || hasRealHostHardwarePaths()) {
-    return await getLocalHostTelemetry(haConnected);
+  // 2. Use real host telemetry whenever running on Unraid, TrueNAS SCALE, HexOS, or Linux with real host hardware/API
+  if (sourceMode === 'local' || hasRealHostHardwarePaths() || Boolean(options?.truenasData)) {
+    return await getLocalHostTelemetry(haConnected, options);
   }
 
-  // 3. Browser preview sandbox fallback when no Unraid / Linux hardware sensors exist
+  // 3. Browser preview sandbox fallback when no NAS / Linux hardware sensors exist
   return getSimulationTelemetry(haConnected);
+}
+
+function sanitizeEntitySlug(raw: string): string {
+  return (
+    raw
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'pool'
+  );
 }
 
 export function buildExposedEntities(
@@ -2412,7 +3228,8 @@ export function buildExposedEntities(
     defaultTag: string,
     rawValue: string | number,
     defaultUnit: string,
-    explicitHistory?: number[]
+    explicitHistory?: number[],
+    originLabel?: string
   ) => {
     const ov = overrides[id] || {};
     const num = typeof rawValue === 'number' ? rawValue : Number(rawValue);
@@ -2422,6 +3239,7 @@ export function buildExposedEntities(
     list.push({
       id,
       source,
+      originLabel,
       tag: ov.tag?.trim() || defaultTag,
       rawValue,
       numericValue,
@@ -2437,36 +3255,46 @@ export function buildExposedEntities(
   const arrayUsedTb = Number((snapshot.array.usedBytes / 1024 ** 4).toFixed(2));
   const rxTotal = Number(snapshot.network.reduce((a, n) => a + n.rxMbps, 0).toFixed(1));
   const txTotal = Number(snapshot.network.reduce((a, n) => a + n.txMbps, 0).toFixed(1));
+  const osNameLabel = snapshot.system.osName || snapshot.system.unraidVersion || 'Linux Host';
+  const hostOrigin =
+    snapshot.hostPlatform === 'unraid'
+      ? 'Unraid Host'
+      : snapshot.hostPlatform === 'hexos'
+        ? 'HexOS Host'
+        : snapshot.hostPlatform === 'truenas'
+          ? 'TrueNAS Host'
+          : 'Host Stats';
 
-  pushEntity('server.hostname', 'server', 'Server Hostname', snapshot.system.hostname, '');
-  pushEntity('server.cpu_model', 'server', 'CPU Model', snapshot.system.cpuModel, '');
-  pushEntity('server.cpu_percent', 'server', 'CPU Load', snapshot.system.cpuPercent, '%', snapshot.history.cpuSeries);
+  pushEntity('server.hostname', 'server', 'Server Hostname', snapshot.system.hostname, '', undefined, hostOrigin);
+  pushEntity('server.os_name', 'server', 'OS / Platform', osNameLabel, '', undefined, hostOrigin);
+  pushEntity('server.cpu_model', 'server', 'CPU Model', snapshot.system.cpuModel, '', undefined, hostOrigin);
+  pushEntity('server.cpu_percent', 'server', 'CPU Load', snapshot.system.cpuPercent, '%', snapshot.history.cpuSeries, hostOrigin);
   if (snapshot.system.cpuFreqMhz !== undefined && snapshot.system.cpuFreqMhz !== null) {
-    pushEntity('server.cpu_freq_mhz', 'server', 'CPU Clock', snapshot.system.cpuFreqMhz, 'MHz');
+    pushEntity('server.cpu_freq_mhz', 'server', 'CPU Clock', snapshot.system.cpuFreqMhz, 'MHz', undefined, hostOrigin);
   }
-  pushEntity('server.cpu_temp', 'server', 'CPU Temp', snapshot.system.cpuTempC, '°C');
-  pushEntity('server.cpu_power_w', 'server', 'CPU Power', snapshot.system.cpuPowerW, 'W');
-  pushEntity('server.load_1m', 'server', 'Load Avg (1m)', snapshot.system.loadAvg[0], '');
-  pushEntity('server.ram_percent', 'server', 'Memory Usage', ramPct, '%', snapshot.history.ramSeries);
-  pushEntity('server.ram_used_gb', 'server', 'Memory Used', ramUsedGb, 'GB');
+  pushEntity('server.cpu_temp', 'server', 'CPU Temp', snapshot.system.cpuTempC, '°C', undefined, hostOrigin);
+  pushEntity('server.cpu_power_w', 'server', 'CPU Power', snapshot.system.cpuPowerW, 'W', undefined, hostOrigin);
+  pushEntity('server.load_1m', 'server', 'Load Avg (1m)', snapshot.system.loadAvg[0], '', undefined, hostOrigin);
+  pushEntity('server.ram_percent', 'server', 'Memory Usage', ramPct, '%', snapshot.history.ramSeries, hostOrigin);
+  pushEntity('server.ram_used_gb', 'server', 'Memory Used', ramUsedGb, 'GB', undefined, hostOrigin);
 
   const primaryGpu = snapshot.gpus?.[0];
   if (primaryGpu) {
-    pushEntity('server.gpu_name', 'server', 'GPU Model', primaryGpu.name, '');
+    pushEntity('server.gpu_name', 'server', 'GPU Model', primaryGpu.name, '', undefined, hostOrigin);
     if (primaryGpu.utilPercent !== null) {
-      pushEntity('server.gpu_util_percent', 'server', 'GPU Load', primaryGpu.utilPercent, '%');
+      pushEntity('server.gpu_util_percent', 'server', 'GPU Load', primaryGpu.utilPercent, '%', undefined, hostOrigin);
     }
     if (primaryGpu.tempC !== null) {
-      pushEntity('server.gpu_temp', 'server', 'GPU Temp', primaryGpu.tempC, '°C');
+      pushEntity('server.gpu_temp', 'server', 'GPU Temp', primaryGpu.tempC, '°C', undefined, hostOrigin);
     }
     if (primaryGpu.powerW !== null) {
-      pushEntity('server.gpu_power_w', 'server', 'GPU Power', primaryGpu.powerW, 'W');
+      pushEntity('server.gpu_power_w', 'server', 'GPU Power', primaryGpu.powerW, 'W', undefined, hostOrigin);
     }
     if (primaryGpu.freqMhz !== null) {
-      pushEntity('server.gpu_freq_mhz', 'server', 'GPU Clock', primaryGpu.freqMhz, 'MHz');
+      pushEntity('server.gpu_freq_mhz', 'server', 'GPU Clock', primaryGpu.freqMhz, 'MHz', undefined, hostOrigin);
     }
     if (primaryGpu.vramUsedMB !== null) {
-      pushEntity('server.gpu_vram_used_mb', 'server', 'GPU VRAM Used', primaryGpu.vramUsedMB, 'MB');
+      pushEntity('server.gpu_vram_used_mb', 'server', 'GPU VRAM Used', primaryGpu.vramUsedMB, 'MB', undefined, hostOrigin);
     }
     if (primaryGpu.vramUsedMB !== null && primaryGpu.vramTotalMB && primaryGpu.vramTotalMB > 0) {
       pushEntity(
@@ -2474,36 +3302,182 @@ export function buildExposedEntities(
         'server',
         'GPU VRAM %',
         Math.round((primaryGpu.vramUsedMB / primaryGpu.vramTotalMB) * 100),
-        '%'
+        '%',
+        undefined,
+        hostOrigin
       );
     }
   }
 
-  pushEntity('server.array_used_pct', 'server', 'Array Used', arrayPct, '%');
-  pushEntity('server.array_used_tb', 'server', 'Array Used TB', arrayUsedTb, 'TB');
-  pushEntity('server.array_state', 'server', 'Array State', snapshot.array.state, '');
-  pushEntity('server.net_rx_mbps', 'server', 'Network Download', rxTotal, 'Mbps', snapshot.history.netRxSeries);
-  pushEntity('server.net_tx_mbps', 'server', 'Network Upload', txTotal, 'Mbps', snapshot.history.netTxSeries);
+  pushEntity('server.array_used_pct', 'server', 'Storage Used', arrayPct, '%', undefined, hostOrigin);
+  pushEntity('server.array_used_tb', 'server', 'Storage Used TB', arrayUsedTb, 'TB', undefined, hostOrigin);
+  pushEntity('server.array_state', 'server', 'Storage State', snapshot.array.state, '', undefined, hostOrigin);
+  pushEntity('server.net_rx_mbps', 'server', 'Network Download', rxTotal, 'Mbps', snapshot.history.netRxSeries, hostOrigin);
+  pushEntity('server.net_tx_mbps', 'server', 'Network Upload', txTotal, 'Mbps', snapshot.history.netTxSeries, hostOrigin);
+  const runningContainers = snapshot.containers.filter((c) => c.state === 'running').length;
+  const updatesAvailableCount = snapshot.containers.filter((c) => c.updateAvailable).length;
+  const runningVmsCount = snapshot.vms.filter((v) => v.state === 'running').length;
+
   pushEntity(
     'server.docker_running_count',
     'server',
-    'Running Dockers',
-    snapshot.containers.filter((c) => c.state === 'running').length,
-    ''
+    'Running Apps / Containers',
+    runningContainers,
+    '',
+    undefined,
+    hostOrigin
   );
-  pushEntity('server.active_users_count', 'server', 'Connected Users', snapshot.sessions.length, '');
+  pushEntity('server.vms_running_count', 'server', 'Running VMs', runningVmsCount, '', undefined, hostOrigin);
+  pushEntity('server.vms_total_count', 'server', 'Total VMs', snapshot.vms.length, '', undefined, hostOrigin);
+  pushEntity('server.active_users_count', 'server', 'Active Users', snapshot.sessions.length, '', undefined, hostOrigin);
+  pushEntity(
+    'server.updates_available',
+    'server',
+    'Updates Ready Count',
+    updatesAvailableCount,
+    '',
+    undefined,
+    hostOrigin
+  );
+  pushEntity(
+    'server.update_ready',
+    'server',
+    'Update Ready Flag',
+    updatesAvailableCount > 0 ? 1 : 0,
+    '',
+    undefined,
+    hostOrigin
+  );
   pushEntity(
     'server.running_tasks_count',
     'server',
     'Active Tasks',
     snapshot.tasks.filter((t) => t.status === 'running').length,
-    ''
+    '',
+    undefined,
+    hostOrigin
   );
-  pushEntity('server.ups_load_pct', 'server', 'UPS Load', snapshot.ups.loadPercent, '%');
-  pushEntity('server.ups_power_w', 'server', 'UPS Draw', snapshot.ups.currentPowerW, 'W');
+  pushEntity('server.ups_load_pct', 'server', 'UPS Load', snapshot.ups.loadPercent, '%', undefined, hostOrigin);
+  pushEntity('server.ups_power_w', 'server', 'UPS Draw', snapshot.ups.currentPowerW, 'W', undefined, hostOrigin);
+
+  // Cross-platform NAS entities
+  pushEntity('nas.os_name', 'server', 'NAS Operating System', osNameLabel, '', undefined, 'NAS Platform');
+  pushEntity('nas.alerts_count', 'server', 'Active NAS Alerts', snapshot.alertsCount ?? 0, '', undefined, 'NAS Platform');
+  pushEntity('nas.apps_running', 'server', 'Running Apps', runningContainers, '', undefined, 'NAS Platform');
+  pushEntity('nas.vms_running', 'server', 'Running VMs', runningVmsCount, '', undefined, 'NAS Platform');
+  pushEntity('nas.active_users', 'server', 'Active Users', snapshot.sessions.length, '', undefined, 'NAS Platform');
+  pushEntity(
+    'nas.update_ready',
+    'server',
+    'Update Status',
+    updatesAvailableCount > 0 ? 'Update Ready' : 'Up to Date',
+    '',
+    undefined,
+    'NAS Platform'
+  );
+
+  // Native Unraid entities
+  if (snapshot.hostPlatform === 'unraid' || snapshot.storageType === 'unraid_array') {
+    pushEntity('unraid.array_state', 'server', 'Unraid Array State', snapshot.array.state, '', undefined, 'Unraid Native');
+    pushEntity(
+      'unraid.parity_valid',
+      'server',
+      'Parity Valid',
+      snapshot.array.parityValid ? 1 : 0,
+      '',
+      undefined,
+      'Unraid Native'
+    );
+    pushEntity(
+      'unraid.parity_progress_pct',
+      'server',
+      'Parity Check Progress',
+      snapshot.array.parityProgressPercent,
+      '%',
+      undefined,
+      'Unraid Native'
+    );
+    pushEntity(
+      'unraid.mover_running',
+      'server',
+      'Mover Active',
+      snapshot.array.moverRunning ? 1 : 0,
+      '',
+      undefined,
+      'Unraid Native'
+    );
+  }
+
+  // Native ZFS / TrueNAS SCALE / HexOS entities
+  const arcStats = snapshot.sourceMode === 'simulation' ? null : readLocalZfsArcStats();
+  const hasZfsTelemetry =
+    snapshot.zfsPools.length > 0 ||
+    arcStats !== null ||
+    snapshot.hostPlatform === 'truenas' ||
+    snapshot.hostPlatform === 'hexos';
+
+  if (hasZfsTelemetry) {
+    const zfsOrigin =
+      snapshot.hostPlatform === 'hexos'
+        ? 'HexOS / ZFS'
+        : snapshot.hostPlatform === 'truenas'
+          ? 'TrueNAS / ZFS'
+          : 'ZFS Engine';
+    const arcHitVal = arcStats
+      ? arcStats.hitRatioPercent
+      : snapshot.zfsPools.find((p) => p.arcHitRatio > 0)?.arcHitRatio ?? null;
+    if (arcHitVal !== null) {
+      pushEntity('zfs.arc_hit_ratio', 'server', 'ZFS ARC Hit Ratio', arcHitVal, '%', undefined, zfsOrigin);
+    }
+    if (arcStats) {
+      pushEntity('zfs.arc_size_gb', 'server', 'ZFS ARC Cache Size', arcStats.sizeGb, 'GB', undefined, zfsOrigin);
+    }
+    pushEntity('zfs.pool_count', 'server', 'ZFS Pools', snapshot.zfsPools.length, '', undefined, zfsOrigin);
+    pushEntity(
+      'zfs.healthy_pools',
+      'server',
+      'Healthy ZFS Pools',
+      snapshot.zfsPools.filter((p) => p.health === 'ONLINE').length,
+      '',
+      undefined,
+      zfsOrigin
+    );
+
+    const seenPoolSlugs = new Set<string>();
+    for (const pool of snapshot.zfsPools) {
+      let slug = sanitizeEntitySlug(pool.name);
+      while (seenPoolSlugs.has(slug)) {
+        slug = `${slug}_2`;
+      }
+      seenPoolSlugs.add(slug);
+      const poolPct = pool.sizeBytes > 0 ? Math.round((pool.usedBytes / pool.sizeBytes) * 100) : 0;
+      const poolUsedTb = Number((pool.usedBytes / 1024 ** 4).toFixed(2));
+      const poolFreeTb = Number((Math.max(0, pool.sizeBytes - pool.usedBytes) / 1024 ** 4).toFixed(2));
+      pushEntity(`zfs.pool.${slug}.used_pct`, 'server', `Pool ${pool.name} Used`, poolPct, '%', undefined, zfsOrigin);
+      pushEntity(`zfs.pool.${slug}.used_tb`, 'server', `Pool ${pool.name} Used TB`, poolUsedTb, 'TB', undefined, zfsOrigin);
+      pushEntity(`zfs.pool.${slug}.free_tb`, 'server', `Pool ${pool.name} Free TB`, poolFreeTb, 'TB', undefined, zfsOrigin);
+      pushEntity(`zfs.pool.${slug}.health`, 'server', `Pool ${pool.name} Health`, pool.health, '', undefined, zfsOrigin);
+      if (pool.arcHitRatio > 0) {
+        pushEntity(
+          `zfs.pool.${slug}.arc_hit_ratio`,
+          'server',
+          `Pool ${pool.name} ARC Hit`,
+          pool.arcHitRatio,
+          '%',
+          undefined,
+          zfsOrigin
+        );
+      }
+    }
+  }
 
   for (const disk of snapshot.disks) {
-    pushEntity(`disk.${disk.id}.temp_c`, 'server', `${disk.name} Temp`, disk.tempC, '°C');
+    if (disk.tempC > 0 || snapshot.hostPlatform === 'unraid' || snapshot.sourceMode === 'simulation') {
+      pushEntity(`disk.${disk.id}.temp_c`, 'server', `${disk.name} Temp`, disk.tempC, '°C', undefined, hostOrigin);
+    } else if (disk.sizeBytes > 0) {
+      const sizeTb = Number((disk.sizeBytes / 1024 ** 4).toFixed(2));
+      pushEntity(`disk.${disk.id}.size_tb`, 'server', `${disk.name} Size`, sizeTb, 'TB', undefined, hostOrigin);
+    }
   }
 
   const seenSensorIds = new Set<string>(list.map((item) => item.id));
@@ -2514,7 +3488,7 @@ export function buildExposedEntities(
       uniqueId = `${s.id}_${suffix++}`;
     }
     seenSensorIds.add(uniqueId);
-    pushEntity(uniqueId, 'server', s.label, s.value, s.unit);
+    pushEntity(uniqueId, 'server', s.label, s.value, s.unit, undefined, hostOrigin);
   }
 
   for (const ha of haEntities) {
@@ -2523,7 +3497,9 @@ export function buildExposedEntities(
       'home_assistant',
       ha.attributes.friendly_name || ha.entity_id,
       ha.state,
-      ha.attributes.unit_of_measurement || ''
+      ha.attributes.unit_of_measurement || '',
+      undefined,
+      'Home Assistant'
     );
   }
 
@@ -2534,10 +3510,13 @@ export function buildExposedEntities(
         'custom_http',
         cc.name,
         cc.lastValue ?? 'pending',
-        cc.unit || ''
+        cc.unit || '',
+        undefined,
+        'Custom API'
       );
     }
   }
 
   return list;
 }
+

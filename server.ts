@@ -76,6 +76,7 @@ import {
   TestAgentSchema,
   TestCustomSchema,
   TestHaSchema,
+  TestTrueNasSchema,
   UploadDataUrlSchema,
   UploadInitSchema,
   validateMediaMagicBytes,
@@ -85,10 +86,12 @@ import {
 import {
   buildExposedEntities,
   fetchHomeAssistantEntities,
+  fetchTrueNasData,
   getByJsonPath,
   getCachedOrRefreshIntegrations,
   invalidateIntegrationsCache,
   normalizeHomeAssistantBaseUrl,
+  normalizeTrueNasBaseUrl,
   refreshIntegrationsCache,
   resolveTelemetry,
   startIntegrationPoller,
@@ -927,7 +930,7 @@ export function createStudioApp(options?: {
   // ==========================================
 
   app.get('/api/telemetry', async (req, res) => {
-    const {sourceMode, agentEnabled, agentUrl, agentToken} = currentConfig.integrations;
+    const {sourceMode, agentEnabled, agentUrl, agentToken, nasPlatform = 'auto'} = currentConfig.integrations;
     const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const integ = forceRefresh
       ? await refreshIntegrationsCache(currentConfig)
@@ -938,7 +941,8 @@ export function createStudioApp(options?: {
       agentEnabled,
       agentUrl,
       agentToken,
-      integ.haConnected
+      integ.haConnected,
+      {nasPlatform, truenasData: integ.truenasData}
     );
 
     const exposedEntities = buildExposedEntities(
@@ -956,6 +960,10 @@ export function createStudioApp(options?: {
 
     res.json({
       snapshot,
+      hostPlatform: snapshot.hostPlatform ?? 'linux',
+      storageType: snapshot.storageType ?? 'linux_volumes',
+      truenasConnected: integ.truenasConnected,
+      truenasError: integ.truenasError,
       haConnected: integ.haConnected,
       haError: integ.haError,
       haEntities: integ.haEntities,
@@ -1055,6 +1063,71 @@ export function createStudioApp(options?: {
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to reach Home Assistant';
+      const status = msg.includes('SSRF') || msg.includes('blocked') || msg.includes('scheme') ? 403 : 502;
+      res.status(status).json({ok: false, message: msg});
+    }
+  });
+
+  app.post('/api/integrations/test-truenas', async (req, res) => {
+    const parsed = TestTrueNasSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ok: false, message: 'TrueNAS / HexOS URL is required.'});
+      return;
+    }
+
+    const tokenToUse = (
+      parsed.data.truenasApiKey?.trim() ||
+      currentConfig.integrations.truenasApiKey ||
+      ''
+    ).trim();
+    if (!tokenToUse) {
+      res.status(400).json({ok: false, message: 'TrueNAS / HexOS API Key is required.'});
+      return;
+    }
+
+    const baseUrl = normalizeTrueNasBaseUrl(parsed.data.truenasUrl);
+    try {
+      // Pre-validate URL with SSRF guard before detailed poll so invalid/blocked hosts return HTTP 403 cleanly
+      await safeOutboundFetch(`${baseUrl}/api/v2.0/system/info`, {
+        headers: {Authorization: `Bearer ${tokenToUse}`, Accept: 'application/json'},
+        timeoutMs: 4000,
+        maxBytes: DEFAULT_UPSTREAM_MAX_BYTES,
+      }).catch((err) => {
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        if (/SSRF|blocked|scheme|Invalid URL|embedded credentials|hostname is missing/i.test(rawMsg)) {
+          throw err;
+        }
+        return null;
+      });
+
+      const tnRes = await fetchTrueNasData(
+        true,
+        baseUrl,
+        tokenToUse,
+        parsed.data.nasPlatform ?? currentConfig.integrations.nasPlatform ?? 'auto'
+      );
+      if (!tnRes.connected || !tnRes.data) {
+        res.json({
+          ok: false,
+          status: 502,
+          message: tnRes.error || 'Unable to connect to TrueNAS / HexOS API v2.0.',
+        });
+        return;
+      }
+
+      const d = tnRes.data;
+      const platLabel = d.platform === 'hexos' ? 'HexOS' : 'TrueNAS SCALE';
+      res.json({
+        ok: true,
+        platform: d.platform,
+        version: d.version,
+        poolCount: d.zfsPools.length,
+        diskCount: d.disks.length,
+        appCount: d.containers.length,
+        message: `Connected to ${platLabel} (${d.zfsPools.length} ZFS ${d.zfsPools.length === 1 ? 'pool' : 'pools'}, ${d.disks.length} drives)`,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to reach TrueNAS / HexOS API';
       const status = msg.includes('SSRF') || msg.includes('blocked') || msg.includes('scheme') ? 403 : 502;
       res.status(status).json({ok: false, message: msg});
     }
@@ -1206,13 +1279,14 @@ export function createStudioApp(options?: {
       }
 
       const integ = await getCachedOrRefreshIntegrations(currentConfig);
-      const {sourceMode, agentEnabled, agentUrl, agentToken} = currentConfig.integrations;
+      const {sourceMode, agentEnabled, agentUrl, agentToken, nasPlatform = 'auto'} = currentConfig.integrations;
       const snapshot = await resolveTelemetry(
         sourceMode,
         agentEnabled,
         agentUrl,
         agentToken,
-        integ.haConnected
+        integ.haConnected,
+        {nasPlatform, truenasData: integ.truenasData}
       );
       const exposedEntities = buildExposedEntities(
         snapshot,
@@ -1253,13 +1327,14 @@ export function createStudioApp(options?: {
         rgbaBuffer = Buffer.from(rgbaBase64, 'base64');
       } else {
         const integ = await getCachedOrRefreshIntegrations(currentConfig);
-        const {sourceMode, agentEnabled, agentUrl, agentToken} = currentConfig.integrations;
+        const {sourceMode, agentEnabled, agentUrl, agentToken, nasPlatform = 'auto'} = currentConfig.integrations;
         const snapshot = await resolveTelemetry(
           sourceMode,
           agentEnabled,
           agentUrl,
           agentToken,
-          integ.haConnected
+          integ.haConnected,
+          {nasPlatform, truenasData: integ.truenasData}
         );
         const exposedEntities = buildExposedEntities(
           snapshot,
@@ -1645,13 +1720,14 @@ export function createStudioApp(options?: {
         currentConfig.screens.find((s) => s.id === (screenId || currentConfig.activeScreenId)) ||
         currentConfig.screens[0];
       const integ = await getCachedOrRefreshIntegrations(currentConfig);
-      const {sourceMode, agentEnabled, agentUrl, agentToken} = currentConfig.integrations;
+      const {sourceMode, agentEnabled, agentUrl, agentToken, nasPlatform = 'auto'} = currentConfig.integrations;
       const snapshot = await resolveTelemetry(
         sourceMode,
         agentEnabled,
         agentUrl,
         agentToken,
-        integ.haConnected
+        integ.haConnected,
+        {nasPlatform, truenasData: integ.truenasData}
       );
       const exposedEntities = buildExposedEntities(
         snapshot,

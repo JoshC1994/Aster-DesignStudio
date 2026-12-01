@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {AlertTriangle, ShieldAlert, X} from 'lucide-react';
+import {AsterBrandLockup} from './components/AsterLogo.tsx';
 import {ExposedEntitiesView} from './components/ExposedEntitiesView.tsx';
 import {InfoView} from './components/InfoView.tsx';
 import {LoginView} from './components/LoginView.tsx';
@@ -38,6 +39,10 @@ const NAV_TABS: Array<{id: ActiveTab; label: string}> = [
 
 interface TelemetryApiResponse {
   snapshot: TelemetrySnapshot;
+  hostPlatform?: string;
+  storageType?: string;
+  truenasConnected?: boolean;
+  truenasError?: string | null;
   haConnected: boolean;
   haError?: string | null;
   haEntities: HomeAssistantEntity[];
@@ -116,6 +121,8 @@ export default function App() {
   const [exposedEntities, setExposedEntities] = useState<ExposedEntity[]>([]);
   const [haConnected, setHaConnected] = useState(false);
   const [haError, setHaError] = useState<string | null>(null);
+  const [truenasConnected, setTruenasConnected] = useState(false);
+  const [truenasError, setTruenasError] = useState<string | null>(null);
   const [lastFrame, setLastFrame] = useState<LastFrameMeta | null>(null);
   const [pushing, setPushing] = useState(false);
   const [pushFeedback, setPushFeedback] = useState<{ok: boolean; text: string} | null>(null);
@@ -271,6 +278,12 @@ export default function App() {
         if (data && 'haError' in data) {
           setHaError(typeof data.haError === 'string' && data.haError.trim() ? data.haError : null);
         }
+        if (typeof data?.truenasConnected === 'boolean') setTruenasConnected(data.truenasConnected);
+        if (data && 'truenasError' in data) {
+          setTruenasError(
+            typeof data.truenasError === 'string' && data.truenasError.trim() ? data.truenasError : null
+          );
+        }
         if (Array.isArray(data?.haEntities)) setHaEntities(data.haEntities);
         if (Array.isArray(data?.exposedEntities)) setExposedEntities(data.exposedEntities);
       }
@@ -354,6 +367,7 @@ export default function App() {
               ...curr.integrations,
               agentTokenSet: updated.integrations.agentTokenSet,
               haTokenSet: updated.integrations.haTokenSet,
+              truenasApiKeySet: updated.integrations.truenasApiKeySet,
               customConnections: updated.integrations.customConnections,
             },
           };
@@ -603,14 +617,9 @@ export default function App() {
       <header className="h-[57px] border-b border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F131C] px-6 flex items-center justify-between gap-6 shrink-0">
         <button
           onClick={() => handleSelectTab('screens')}
-          className="inline-flex items-center gap-2.5 text-base font-display font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 text-left"
+          className="inline-flex items-center whitespace-nowrap shrink-0 text-left"
         >
-          <img
-            src="/aster-logo.png"
-            alt="Aster Design Studio"
-            className="w-7 h-7 rounded-md object-cover border border-slate-300 dark:border-[#263042]"
-          />
-          <span>Aster Design Studio</span>
+          <AsterBrandLockup size="sm" />
         </button>
 
         <nav className="hidden md:flex items-center gap-5 text-[13px] font-medium">
@@ -733,6 +742,8 @@ export default function App() {
             telemetry={telemetry}
             haConnected={haConnected}
             haError={haError}
+            truenasConnected={truenasConnected}
+            truenasError={truenasError}
             exposedEntities={exposedEntities}
             onUpdateConfig={handleUpdateConfig}
             onSaveConfigNow={handleSaveConfigNow}
@@ -751,6 +762,8 @@ export default function App() {
             telemetry={telemetry}
             haConnected={haConnected}
             haError={haError}
+            truenasConnected={truenasConnected}
+            truenasError={truenasError}
             lastFrame={lastFrame}
             onUpdateConfig={handleUpdateConfig}
             onSaveConfigNow={handleSaveConfigNow}

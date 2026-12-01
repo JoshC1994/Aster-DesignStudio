@@ -19,6 +19,7 @@ import {
 import {PRESET_BACKGROUNDS} from '../presets.ts';
 import type {AuthStatusResponse, DetectedUsbDevice, LastFrameMeta, StudioConfig, TelemetrySnapshot} from '../types.ts';
 import {apiFetch} from '../utils/apiClient.ts';
+import {resolveAppIconDataUri} from '../utils/appIcons.ts';
 import {AddConnectionWizardModal} from './AddConnectionWizardModal.tsx';
 import {ConnectionsView} from './ConnectionsView.tsx';
 import {DiagnosticsView} from './DiagnosticsView.tsx';
@@ -31,6 +32,8 @@ interface SettingsViewProps {
   telemetry: TelemetrySnapshot | null;
   haConnected: boolean;
   haError?: string | null;
+  truenasConnected?: boolean;
+  truenasError?: string | null;
   lastFrame: LastFrameMeta | null;
   onUpdateConfig: (updater: (prev: StudioConfig) => StudioConfig) => void;
   onSaveConfigNow?: (updater?: (prev: StudioConfig) => StudioConfig) => Promise<boolean>;
@@ -82,6 +85,8 @@ export function SettingsView({
   telemetry,
   haConnected,
   haError = null,
+  truenasConnected = false,
+  truenasError = null,
   lastFrame,
   onUpdateConfig,
   onSaveConfigNow,
@@ -96,7 +101,9 @@ export function SettingsView({
 }: SettingsViewProps) {
   const [activeSection, setActiveSection] = useState<SettingsSection>('screens');
   const [wizardOpen, setWizardOpen] = useState(false);
-  const [wizardKind, setWizardKind] = useState<'home_assistant' | 'custom_http' | 'host_sensors' | null>(null);
+  const [wizardKind, setWizardKind] = useState<
+    'truenas_hexos' | 'home_assistant' | 'custom_http' | 'host_sensors' | null
+  >(null);
   const [devices, setDevices] = useState<DetectedUsbDevice[]>([]);
   const [frameMeta, setFrameMeta] = useState<LastFrameMeta | null>(lastFrame);
   const [serialWritesActive, setSerialWritesActive] = useState(false);
@@ -335,6 +342,8 @@ export function SettingsView({
             telemetry={telemetry}
             haConnected={haConnected}
             haError={haError}
+            truenasConnected={truenasConnected}
+            truenasError={truenasError}
             onUpdateConfig={onUpdateConfig}
             onSaveConfigNow={onSaveConfigNow}
             onRefreshAll={onRefreshAll}
@@ -475,7 +484,7 @@ export function SettingsView({
                 : !serialWritesActive
                   ? 'Waiting: unlock Serial Writes below to start pushing'
                   : config.hardwareDeploy?.daemonState === 'sleeping'
-                    ? 'Sleeping (schedule or stopped array)'
+                    ? 'Sleeping (schedule or stopped host array)'
                     : 'Active — streaming live updates to LCD'}
             </div>
           </div>
@@ -853,12 +862,14 @@ export function SettingsView({
                 ...customOnlyNames.map((name) => ({name, state: 'custom' as const, image: 'Manual mapping'})),
               ].map((row) => {
                 const assignedUrl = config.dockerIcons?.[row.name] ?? '';
+                const defaultAppIcon = resolveAppIconDataUri(row.name, row.image);
+                const previewIcon = assignedUrl || defaultAppIcon;
                 return (
                   <tr key={row.name} className="hover:bg-slate-50 dark:hover:bg-[#141A26]">
                     <td className="py-2 px-4">
-                      {assignedUrl ? (
+                      {previewIcon ? (
                         <img
-                          src={assignedUrl}
+                          src={previewIcon}
                           alt={row.name}
                           referrerPolicy="no-referrer"
                           className="w-7 h-7 rounded object-cover border border-slate-300 dark:border-[#263042] bg-black"
@@ -900,7 +911,9 @@ export function SettingsView({
                         }}
                         className="w-full max-w-[240px] px-2.5 py-1 rounded bg-slate-50 dark:bg-[#0B0E14] border border-slate-300 dark:border-[#263042] text-xs text-slate-800 dark:text-slate-200"
                       >
-                        <option value="">Default Monogram</option>
+                        <option value="">
+                          {defaultAppIcon ? 'Default App Icon (Auto)' : 'Default Monogram'}
+                        </option>
                         {imageChoices.map((img) => (
                           <option key={img.id} value={img.url}>
                             {img.name}

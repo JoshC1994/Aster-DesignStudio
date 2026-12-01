@@ -52,14 +52,16 @@ export function generateDockerCompose(): string {
       # Optional: allow default admin/admin login over public IPs (not recommended)
       # - AOOSTAR_ALLOW_DEFAULT_PASSWORD_PUBLIC=false
       # Optional: restrict LAN hostnames if using a reverse proxy
-      # - AOOSTAR_ALLOWED_HOSTS=lcd.unraid.local
+      # - AOOSTAR_ALLOWED_HOSTS=lcd.nas.local
       # - AOOSTAR_TRUST_PROXY=true
     devices:
       - /dev/ttyACM0:/dev/ttyACM0
     volumes:
-      - /mnt/user/appdata/aoostar-display-studio:/app/data
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - /var/local/emhttp:/var/local/emhttp:ro
+      - ./appdata:/app/data
+      - /etc/os-release:/host/etc/os-release:ro
       - /sys/class/hwmon:/sys/class/hwmon:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Unraid only (uncomment on Unraid hosts for native array/parity state):
+      # - /var/local/emhttp:/var/local/emhttp:ro
 `;
 }

@@ -66,16 +66,16 @@ export function HardwareDeployView({config, lastFrame, onUpdateConfig}: Hardware
 
   return (
     <div className="max-w-[1280px] mx-auto p-6 space-y-6">
-      {/* Unraid Docker Deployment Export */}
+      {/* Container Deployment Export */}
       <section className="rounded-lg border border-[#1F2937] bg-[#0F131C] overflow-hidden">
         <div className="px-5 py-4 border-b border-[#1F2937] flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-base font-display font-semibold text-slate-100 flex items-center gap-2">
               <Terminal className="w-4 h-4 text-amber-400" />
-              Unraid Docker Deployment
+              Container Deployment (Unraid / TrueNAS SCALE / HexOS / Linux)
             </h1>
             <p className="text-xs text-slate-400 mt-1">
-              Export the Unraid Community Applications template or Docker Compose manifest for container deployment.
+              Export the Unraid Community Applications template or multi-OS Docker Compose manifest for container deployment.
             </p>
           </div>
 
@@ -83,7 +83,7 @@ export function HardwareDeployView({config, lastFrame, onUpdateConfig}: Hardware
             <div className="flex items-center p-0.5 rounded bg-[#0B0E14] border border-[#1F2937]">
               {(
                 [
-                  ['xml', 'Docker Template (.xml)'],
+                  ['xml', 'Unraid Template (.xml)'],
                   ['compose', 'Docker Compose'],
                 ] as const
               ).map(([tab, label]) => (
@@ -121,29 +121,30 @@ export function HardwareDeployView({config, lastFrame, onUpdateConfig}: Hardware
         </pre>
 
         <div className="p-5 bg-[#0D111A] space-y-3">
-          <h2 className="text-sm font-semibold text-slate-100">Deploying on Unraid Docker</h2>
+          <h2 className="text-sm font-semibold text-slate-100">Deploying on Unraid, TrueNAS SCALE, HexOS &amp; Linux</h2>
           <ol className="space-y-2 text-xs text-slate-300 list-decimal list-inside leading-relaxed">
             <li>
-              Add the container via Community Applications or copy the exported template to{' '}
-              <code className="font-mono text-slate-200">/boot/config/plugins/dockerMan/templates-user/</code>.
+              <strong>Unraid</strong>: Add via Community Applications or copy the XML template to{' '}
+              <code className="font-mono text-slate-200">/boot/config/plugins/dockerMan/templates-user/</code>.{' '}
+              <strong>TrueNAS SCALE / HexOS / Linux</strong>: Deploy the Docker Compose YAML as a Custom App / Compose stack.
             </li>
             <li>
               Pass through <code className="font-mono text-amber-300">/dev/ttyACM0</code> (or stable udev symlink{' '}
               <code className="font-mono text-amber-300">/dev/aoostar_lcd</code>) and read-only host mounts for{' '}
-              <code className="font-mono text-slate-200">/var/local/emhttp</code>,{' '}
-              <code className="font-mono text-slate-200">/sys/class/hwmon</code>, and{' '}
-              <code className="font-mono text-slate-200">/var/run/docker.sock</code>.
+              <code className="font-mono text-slate-200">/sys/class/hwmon</code>,{' '}
+              <code className="font-mono text-slate-200">/etc/os-release:/host/etc/os-release</code>,{' '}
+              <code className="font-mono text-slate-200">/var/run/docker.sock</code>, and (Unraid only){' '}
+              <code className="font-mono text-slate-200">/var/local/emhttp</code>.
+            </li>
+            <li>
+              On <strong>TrueNAS SCALE / HexOS</strong>, add your NAS URL and API Key in{' '}
+              <code className="font-mono text-slate-200">Entities &rarr; + Add Connection</code> or{' '}
+              <code className="font-mono text-slate-200">Settings &rarr; Entities &amp; Connections</code> to pull native ZFS pools, drives, apps, VMs, and alerts.
             </li>
             <li>
               Sign in at first launch with default credentials{' '}
               <code className="font-mono text-amber-300">admin / admin</code> (local network only until changed) and update them in{' '}
-              <code className="font-mono text-slate-200">Settings &gt; Security</code>, or override via{' '}
-              <code className="font-mono text-slate-200">AOOSTAR_ADMIN_USER</code> /{' '}
-              <code className="font-mono text-slate-200">AOOSTAR_ADMIN_PASSWORD</code>. Delete{' '}
-              <code className="font-mono text-slate-200">/app/data/credentials.json</code> and restart to recover access without losing screens.
-            </li>
-            <li>
-              Test packet framing safely via Dry Run on Diagnostics before setting{' '}
+              <code className="font-mono text-slate-200">Settings &gt; Security</code>. Test packet framing via Dry Run on Diagnostics before setting{' '}
               <code className="font-mono text-slate-200">AOOSTAR_ENABLE_SERIAL_WRITES=true</code>.
             </li>
           </ol>

@@ -1,6 +1,6 @@
 import {useState} from 'react';
-import {CheckCircle2, Cpu, Globe, Monitor, Plus, RefreshCw, Server, ShieldAlert, Trash2} from 'lucide-react';
-import type {CustomConnection, StudioConfig, TelemetrySnapshot} from '../types.ts';
+import {CheckCircle2, Cpu, Database, Globe, Monitor, Plus, RefreshCw, Server, ShieldAlert, Trash2} from 'lucide-react';
+import type {CustomConnection, NasPlatformSetting, StudioConfig, TelemetrySnapshot} from '../types.ts';
 import {apiFetch} from '../utils/apiClient.ts';
 
 interface ConnectionsViewProps {
@@ -8,11 +8,13 @@ interface ConnectionsViewProps {
   telemetry: TelemetrySnapshot | null;
   haConnected: boolean;
   haError?: string | null;
+  truenasConnected?: boolean;
+  truenasError?: string | null;
   onUpdateConfig: (updater: (prev: StudioConfig) => StudioConfig) => void;
   onSaveConfigNow?: (updater?: (prev: StudioConfig) => StudioConfig) => Promise<boolean>;
   onRefreshAll: (forceRefresh?: boolean) => Promise<void>;
   embedded?: boolean;
-  onOpenWizard?: (kind?: 'home_assistant' | 'custom_http' | 'host_sensors') => void;
+  onOpenWizard?: (kind?: 'truenas_hexos' | 'home_assistant' | 'custom_http' | 'host_sensors') => void;
 }
 
 export function ConnectionsView({
@@ -20,6 +22,8 @@ export function ConnectionsView({
   telemetry,
   haConnected,
   haError = null,
+  truenasConnected = false,
+  truenasError = null,
   onUpdateConfig,
   onSaveConfigNow,
   onRefreshAll,
@@ -28,6 +32,8 @@ export function ConnectionsView({
 }: ConnectionsViewProps) {
   const [testingHa, setTestingHa] = useState(false);
   const [haStatus, setHaStatus] = useState<{ok: boolean; message: string} | null>(null);
+  const [testingTn, setTestingTn] = useState(false);
+  const [tnStatus, setTnStatus] = useState<{ok: boolean; message: string} | null>(null);
 
   const [newConnName, setNewConnName] = useState('');
   const [newConnUrl, setNewConnUrl] = useState('');
@@ -74,6 +80,50 @@ export function ConnectionsView({
       setHaStatus({ok: false, message: 'Could not reach Home Assistant.'});
     } finally {
       setTestingHa(false);
+    }
+  };
+
+  const handleTestTrueNas = async () => {
+    setTestingTn(true);
+    setTnStatus(null);
+    try {
+      const res = await apiFetch('/api/integrations/test-truenas', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          truenasUrl: config.integrations.truenasUrl || '',
+          truenasApiKey: config.integrations.truenasApiKey || undefined,
+          nasPlatform: config.integrations.nasPlatform ?? 'auto',
+        }),
+      });
+      const data = (await res.json()) as {ok: boolean; status?: number; message?: string; error?: string};
+      setTnStatus({
+        ok: Boolean(data.ok),
+        message: data.message || data.error || `HTTP ${data.status ?? res.status}`,
+      });
+      if (data.ok) {
+        const updater = (prev: StudioConfig): StudioConfig => ({
+          ...prev,
+          integrations: {
+            ...prev.integrations,
+            truenasEnabled: true,
+            truenasUrl: (config.integrations.truenasUrl || '').trim(),
+            ...(config.integrations.truenasApiKey?.trim()
+              ? {truenasApiKey: config.integrations.truenasApiKey.trim(), clearTruenasApiKey: false}
+              : {}),
+          },
+        });
+        if (onSaveConfigNow) {
+          await onSaveConfigNow(updater);
+        } else {
+          onUpdateConfig(updater);
+        }
+        await onRefreshAll(true);
+      }
+    } catch {
+      setTnStatus({ok: false, message: 'Could not reach TrueNAS / HexOS API.'});
+    } finally {
+      setTestingTn(false);
     }
   };
 
@@ -131,10 +181,28 @@ export function ConnectionsView({
               Host Collector &amp; Local Integrations
             </h1>
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-              Reads CPU, GPU, memory, drive thermals, Docker containers, and host telemetry directly from your Linux / Unraid Docker host.
+              Reads CPU, GPU, memory, drive thermals, ZFS/Array storage, and containers from Unraid, TrueNAS SCALE, HexOS, or Linux Docker.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={config.integrations.nasPlatform ?? 'auto'}
+              onChange={(e) => {
+                const nextPlat = e.target.value as NasPlatformSetting;
+                onUpdateConfig((prev) => ({
+                  ...prev,
+                  integrations: {...prev.integrations, nasPlatform: nextPlat},
+                }));
+              }}
+              aria-label="NAS Operating System Mode"
+              className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-[#263042] bg-slate-50 dark:bg-[#0B0E14] text-xs text-slate-800 dark:text-slate-200"
+            >
+              <option value="auto">OS: Auto-Detect</option>
+              <option value="unraid">OS: Unraid</option>
+              <option value="truenas">OS: TrueNAS SCALE</option>
+              <option value="hexos">OS: HexOS</option>
+              <option value="linux">OS: Linux / Docker</option>
+            </select>
             <span className="text-xs font-mono text-emerald-600 dark:text-emerald-400">
               {telemetry?.sourceLabel || 'Collector Active'}
             </span>
@@ -222,6 +290,130 @@ export function ConnectionsView({
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* TrueNAS SCALE / HexOS REST API */}
+        <section className="rounded-lg border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F131C] p-5 space-y-4 shadow-xs dark:shadow-none">
+          <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-200 dark:border-[#1F2937]">
+            <div>
+              <h2 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Database className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+                TrueNAS SCALE / HexOS API
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                Expose native ZFS pool capacity &amp; health, scrub state, alerts, drives, Apps, and VMs.
+              </p>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(config.integrations.truenasEnabled)}
+                onChange={(e) =>
+                  onUpdateConfig((prev) => ({
+                    ...prev,
+                    integrations: {...prev.integrations, truenasEnabled: e.target.checked},
+                  }))
+                }
+                className="accent-amber-500"
+              />
+              {truenasConnected ? 'Connected' : 'Enable'}
+            </label>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                NAS Base URL
+              </label>
+              <input
+                type="text"
+                value={config.integrations.truenasUrl || ''}
+                onChange={(e) =>
+                  onUpdateConfig((prev) => ({
+                    ...prev,
+                    integrations: {...prev.integrations, truenasUrl: e.target.value},
+                  }))
+                }
+                placeholder="http://192.168.1.50"
+                className="w-full px-3 py-1.5 rounded bg-slate-50 dark:bg-[#0B0E14] border border-slate-300 dark:border-[#263042] text-xs font-mono text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                  API Key {config.integrations.truenasApiKeySet ? '· Saved on server' : ''}
+                </label>
+                {config.integrations.truenasApiKeySet && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateConfig((prev) => ({
+                        ...prev,
+                        integrations: {
+                          ...prev.integrations,
+                          truenasApiKey: '',
+                          truenasApiKeySet: false,
+                          clearTruenasApiKey: true,
+                        },
+                      }))
+                    }
+                    className="text-[11px] text-rose-600 dark:text-rose-400 hover:underline"
+                  >
+                    Clear Saved Key
+                  </button>
+                )}
+              </div>
+              <input
+                type="password"
+                value={config.integrations.truenasApiKey || ''}
+                onChange={(e) =>
+                  onUpdateConfig((prev) => ({
+                    ...prev,
+                    integrations: {
+                      ...prev.integrations,
+                      truenasApiKey: e.target.value,
+                      clearTruenasApiKey: false,
+                    },
+                  }))
+                }
+                placeholder={
+                  config.integrations.truenasApiKeySet
+                    ? 'Saved on server (leave blank to keep)'
+                    : 'Paste API key from TrueNAS Settings -> API Keys'
+                }
+                className="w-full px-3 py-1.5 rounded bg-slate-50 dark:bg-[#0B0E14] border border-slate-300 dark:border-[#263042] text-xs font-mono text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <button
+              onClick={() => void handleTestTrueNas()}
+              disabled={testingTn}
+              className="px-4 py-1.5 rounded bg-amber-500 text-slate-950 hover:bg-amber-400 text-xs font-semibold"
+            >
+              {testingTn ? 'Connecting...' : 'Test & Sync TrueNAS / HexOS'}
+            </button>
+
+            {tnStatus && (
+              <div
+                className={`text-xs flex items-center gap-1.5 ${
+                  tnStatus.ok
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-400'
+                }`}
+              >
+                {tnStatus.ok ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <ShieldAlert className="w-3.5 h-3.5 shrink-0" />}
+                <span>{tnStatus.message}</span>
+              </div>
+            )}
+
+            {!tnStatus && config.integrations.truenasEnabled && !truenasConnected && truenasError && (
+              <div className="text-xs flex items-start gap-1.5 text-amber-700 dark:text-amber-400">
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{truenasError}</span>
+              </div>
+            )}
+          </div>
+        </section>
+
         {/* Add Home Assistant */}
         <section className="rounded-lg border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F131C] p-5 space-y-4 shadow-xs dark:shadow-none">
           <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-200 dark:border-[#1F2937]">
@@ -343,9 +535,10 @@ export function ConnectionsView({
             )}
           </div>
         </section>
+      </div>
 
-        {/* Add Other External Local Connections */}
-        <section className="rounded-lg border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F131C] p-5 space-y-4 shadow-xs dark:shadow-none">
+      {/* Add Other External Local Connections */}
+      <section className="rounded-lg border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F131C] p-5 space-y-4 shadow-xs dark:shadow-none">
           <div className="pb-3 border-b border-slate-200 dark:border-[#1F2937]">
             <h2 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <Globe className="w-4 h-4 text-sky-600 dark:text-sky-400" />
@@ -433,7 +626,6 @@ export function ConnectionsView({
             )}
           </div>
         </section>
-      </div>
     </div>
   );
 }

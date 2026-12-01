@@ -135,16 +135,25 @@ export interface HostSensorReading {
   unit: string;
 }
 
+export type NasPlatformSetting = 'auto' | 'unraid' | 'truenas' | 'hexos' | 'linux';
+export type NasPlatform = NasPlatformSetting | 'simulation';
+export type StorageEngineType = 'unraid_array' | 'zfs_pools' | 'linux_volumes';
+
 export interface TelemetrySnapshot {
   timestamp: number;
   sourceMode: DataSourceMode;
   sourceLabel: string;
+  hostPlatform?: Exclude<NasPlatform, 'auto'>;
+  storageType?: StorageEngineType;
+  alertsCount?: number;
   isRealUnraidHost: boolean;
   agentConnected: boolean;
+  truenasConnected?: boolean;
   haConnected: boolean;
   collectorTools?: string[];
   system: {
     hostname: string;
+    osName?: string;
     unraidVersion: string;
     kernel: string;
     uptimeSeconds: number;
@@ -162,7 +171,7 @@ export interface TelemetrySnapshot {
     swapUsedBytes: number;
   };
   array: {
-    state: 'STARTED' | 'STOPPED' | 'PARITY_SYNC';
+    state: 'STARTED' | 'STOPPED' | 'PARITY_SYNC' | 'ONLINE' | 'DEGRADED' | 'SCRUBBING' | 'ACTIVE';
     parityValid: boolean;
     parityCheckRunning: boolean;
     parityProgressPercent: number;
@@ -208,6 +217,7 @@ export interface HomeAssistantEntity {
 export interface ExposedEntity {
   id: string;
   source: 'server' | 'home_assistant' | 'custom_http';
+  originLabel?: string;
   tag: string;
   rawValue: string | number;
   numericValue: number | null;
@@ -244,6 +254,8 @@ export type WidgetType =
   | 'memory_bar'
   | 'array_status'
   | 'docker_list'
+  | 'vm_list'
+  | 'alerts_status'
   | 'active_tasks'
   | 'active_users'
   | 'disk_thermals'
@@ -355,11 +367,17 @@ export interface HardwareSettings {
 
 export interface IntegrationSettings {
   sourceMode: DataSourceMode;
+  nasPlatform?: NasPlatformSetting;
   agentEnabled: boolean;
   agentUrl: string;
   agentToken: string;
   agentTokenSet?: boolean;
   clearAgentToken?: boolean;
+  truenasEnabled?: boolean;
+  truenasUrl?: string;
+  truenasApiKey?: string;
+  truenasApiKeySet?: boolean;
+  clearTruenasApiKey?: boolean;
   haEnabled: boolean;
   haUrl: string;
   haToken: string;

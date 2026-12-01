@@ -17,6 +17,8 @@ import {
   DISPLAY_WIDTH,
   encodePngRgba,
 } from './aoostar/protocol.ts';
+import {resolveAppIconDataUri} from '../utils/appIcons.ts';
+import {collectSystemAlerts} from '../utils/systemAlerts.ts';
 
 const LCD_W = DISPLAY_WIDTH; // 960
 const LCD_H = DISPLAY_HEIGHT; // 376
@@ -69,6 +71,31 @@ interface CachedImageMedia {
 const MAX_ANIMATED_GIF_FRAMES = 120;
 const imageMediaCache = new Map<string, CachedImageMedia>();
 
+function downscaleRgbaNearest(
+  src: Uint8Array,
+  srcW: number,
+  srcH: number,
+  dstW: number,
+  dstH: number
+): Uint8Array {
+  const dst = new Uint8Array(dstW * dstH * 4);
+  for (let dy = 0; dy < dstH; dy++) {
+    const sy = Math.min(srcH - 1, Math.floor((dy * srcH) / dstH));
+    const dstRow = dy * dstW * 4;
+    const srcRow = sy * srcW * 4;
+    for (let dx = 0; dx < dstW; dx++) {
+      const sx = Math.min(srcW - 1, Math.floor((dx * srcW) / dstW));
+      const si = srcRow + sx * 4;
+      const di = dstRow + dx * 4;
+      dst[di] = src[si];
+      dst[di + 1] = src[si + 1];
+      dst[di + 2] = src[si + 2];
+      dst[di + 3] = src[si + 3];
+    }
+  }
+  return dst;
+}
+
 export function decodeGifToPngFrames(
   gifBuffer: Uint8Array,
   maxFrames = MAX_ANIMATED_GIF_FRAMES
@@ -81,6 +108,12 @@ export function decodeGifToPngFrames(
     const w = reader.width;
     const h = reader.height;
     if (w <= 0 || h <= 0 || w * h > 4_000_000) return null;
+
+    // Pre-downscale oversized animated GIFs once at load time so resvg stays fast at 10-15 FPS
+    const scaleDown =
+      w > LCD_W || h > LCD_H ? Math.min(LCD_W / w, LCD_H / h) : 1;
+    const outW = scaleDown < 1 ? Math.max(1, Math.round(w * scaleDown)) : w;
+    const outH = scaleDown < 1 ? Math.max(1, Math.round(h * scaleDown)) : h;
 
     const pixelBytes = w * h * 4;
     let composite = new Uint8Array(pixelBytes);
@@ -98,11 +131,15 @@ export function decodeGifToPngFrames(
       const frameRgba = new Uint8Array(composite);
       reader.decodeAndBlitFrameRGBA(i, frameRgba);
 
-      const pngBuf = encodePngRgba(frameRgba, w, h);
+      const encodedPixels =
+        outW !== w || outH !== h
+          ? downscaleRgbaNearest(frameRgba, w, h, outW, outH)
+          : frameRgba;
+      const pngBuf = encodePngRgba(encodedPixels, outW, outH);
       frames.push(`data:image/png;base64,${pngBuf.toString('base64')}`);
 
       const rawDelayMs = (info.delay || 0) * 10;
-      const delayMs = Math.max(40, rawDelayMs < 20 ? 100 : rawDelayMs);
+      const delayMs = Math.max(30, rawDelayMs < 20 ? 100 : rawDelayMs);
       delaysMs.push(delayMs);
       totalDurationMs += delayMs;
 
@@ -151,10 +188,11 @@ function pickAnimatedFrame(cached: CachedImageMedia, now: Date): string {
   return cached.frames[cached.frames.length - 1];
 }
 
-function resolveDiskPathForMediaUrl(rawUrl?: string): string | null {
+export function resolveDiskPathForMediaUrl(rawUrl?: string): string | null {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
-  const url = rawUrl.trim();
-  if (!url) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  const url = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
 
   const cwd = process.cwd();
   if (url.startsWith('/uploads/')) {
@@ -163,11 +201,19 @@ function resolveDiskPathForMediaUrl(rawUrl?: string): string | null {
     if (candidate.startsWith(uploadsRoot + path.sep)) return candidate;
   } else if (url.startsWith('/src/assets/images/')) {
     const baseName = path.basename(url.split('?')[0]);
+    // 1. Source assets (dev / local repo)
     const assetsRoot = path.resolve(cwd, 'src', 'assets', 'images');
-    const candidate = path.resolve(assetsRoot, baseName);
-    if (candidate.startsWith(assetsRoot + path.sep) && fs.existsSync(candidate)) {
-      return candidate;
+    const srcCandidate = path.resolve(assetsRoot, baseName);
+    if (srcCandidate.startsWith(assetsRoot + path.sep) && fs.existsSync(srcCandidate)) {
+      return srcCandidate;
     }
+    // 2. Built Vite copy under dist/src/assets/images (production & Docker runtime)
+    const distSrcAssetsRoot = path.resolve(cwd, 'dist', 'src', 'assets', 'images');
+    const distSrcCandidate = path.resolve(distSrcAssetsRoot, baseName);
+    if (distSrcCandidate.startsWith(distSrcAssetsRoot + path.sep) && fs.existsSync(distSrcCandidate)) {
+      return distSrcCandidate;
+    }
+    // 3. Vite hashed assets fallback under dist/assets
     const distAssetsRoot = path.resolve(cwd, 'dist', 'assets');
     if (fs.existsSync(distAssetsRoot)) {
       const parsed = path.parse(baseName);
@@ -186,9 +232,14 @@ function resolveDiskPathForMediaUrl(rawUrl?: string): string | null {
       }
     }
   } else if (url.startsWith('/assets/')) {
+    const baseName = path.basename(url.split('?')[0]);
     const distAssetsRoot = path.resolve(cwd, 'dist', 'assets');
-    const candidate = path.resolve(distAssetsRoot, path.basename(url.split('?')[0]));
-    if (candidate.startsWith(distAssetsRoot + path.sep)) return candidate;
+    const candidate = path.resolve(distAssetsRoot, baseName);
+    if (candidate.startsWith(distAssetsRoot + path.sep) && fs.existsSync(candidate)) {
+      return candidate;
+    }
+    const distSrcCandidate = path.resolve(cwd, 'dist', 'src', 'assets', 'images', baseName);
+    if (fs.existsSync(distSrcCandidate)) return distSrcCandidate;
   }
   return null;
 }
@@ -282,11 +333,11 @@ export function resolveLocalImageDataUri(rawUrl?: string, now = new Date()): str
   return pickAnimatedFrame(entry, now);
 }
 
-export function screenHasAnimatedGif(
+export function getScreenMinGifDelayMs(
   screen?: LcdScreen | null,
   dockerIcons?: Record<string, string>
-): boolean {
-  if (!screen) return false;
+): number | null {
+  if (!screen) return null;
   const urls: string[] = [];
   if (screen.backgroundType === 'image' && screen.backgroundImage) {
     urls.push(screen.backgroundImage);
@@ -300,19 +351,43 @@ export function screenHasAnimatedGif(
       if (val) urls.push(val);
     }
   }
-  return urls.some((u) => {
+  let minDelay: number | null = null;
+  for (const u of urls) {
     const clean = u.trim();
-    if (!clean) return false;
+    if (!clean) continue;
     if (/\.gif(\?|$)/i.test(clean) || /^data:image\/gif;base64,/i.test(clean)) {
+      if (/^data:image\/gif;base64,/i.test(clean)) {
+        const cached = imageMediaCache.get(clean);
+        if (cached) {
+          if (cached.frames.length > 1) {
+            const d = Math.min(...cached.delaysMs);
+            minDelay = minDelay === null ? d : Math.min(minDelay, d);
+          }
+        } else {
+          minDelay = minDelay === null ? 100 : Math.min(minDelay, 100);
+        }
+        continue;
+      }
       const diskPath = resolveDiskPathForMediaUrl(clean);
       if (diskPath) {
         const entry = loadMediaEntry(diskPath);
-        return Boolean(entry && entry.frames.length > 1);
+        if (entry && entry.frames.length > 1) {
+          const d = Math.min(...entry.delaysMs);
+          minDelay = minDelay === null ? d : Math.min(minDelay, d);
+        }
+      } else {
+        minDelay = minDelay === null ? 100 : Math.min(minDelay, 100);
       }
-      return true;
     }
-    return false;
-  });
+  }
+  return minDelay;
+}
+
+export function screenHasAnimatedGif(
+  screen?: LcdScreen | null,
+  dockerIcons?: Record<string, string>
+): boolean {
+  return getScreenMinGifDelayMs(screen, dockerIcons) !== null;
 }
 
 function escapeXml(raw: string | number | null | undefined): string {
@@ -827,10 +902,18 @@ function renderWidgetSvg(params: {
     parts.push(
       `<rect x="${bodyX}" y="${barY}" width="${Math.round((pct / 100) * bodyW)}" height="11" rx="3" fill="${accent}" />`
     );
+    const storageType = telemetry.storageType ?? 'unraid_array';
+    const poolCount = telemetry.zfsPools?.length ?? 0;
+    const statusSummary =
+      storageType === 'zfs_pools'
+        ? `ZFS: ${poolCount} ${poolCount === 1 ? 'pool' : 'pools'} · ${telemetry.array.parityValid ? 'Healthy' : 'Degraded'}`
+        : storageType === 'linux_volumes'
+          ? `Volumes: ${telemetry.array.parityValid ? 'Healthy' : 'Attention'}`
+          : `Parity: ${telemetry.array.parityValid ? 'Valid' : 'Degraded'}`;
     parts.push(
-      `<text x="${bodyX}" y="${w.y + w.h - 11}" font-size="${footerSize}" fill="${textCol}" fill-opacity="0.74">Parity: ${
-        telemetry.array.parityValid ? 'Valid' : 'Degraded'
-      }</text>`
+      `<text x="${bodyX}" y="${w.y + w.h - 11}" font-size="${footerSize}" fill="${textCol}" fill-opacity="0.74">${escapeXml(
+        statusSummary
+      )}</text>`
     );
     parts.push(
       `<text x="${w.x + w.w - 12}" y="${w.y + w.h - 11}" text-anchor="end" font-size="${footerSize}" fill="${textCol}" fill-opacity="0.74">Free: ${escapeXml(
@@ -851,7 +934,9 @@ function renderWidgetSvg(params: {
     } else {
       running.slice(0, maxRows).forEach((c, idx) => {
         const ry = bodyY + itemSize + 4 + idx * rowStep;
-        const iconData = resolveLocalImageDataUri(dockerIcons[c.name], now);
+        const iconData =
+          resolveLocalImageDataUri(dockerIcons[c.name], now) ??
+          resolveAppIconDataUri(c.name, c.image);
         const iconY = ry - iconSize + 3;
         if (iconData) {
           parts.push(
@@ -876,6 +961,96 @@ function renderWidgetSvg(params: {
         );
         parts.push(
           `<text x="${w.x + w.w - 12}" y="${ry}" text-anchor="end" font-size="${statSize}" fill="${textCol}" fill-opacity="0.74">${statStr}</text>`
+        );
+      });
+    }
+  } else if (w.type === 'vm_list') {
+    const vms = telemetry.vms ?? [];
+    const itemSize = Math.round(14 * Math.min(1.25, scale));
+    const statSize = Math.round(12.5 * Math.min(1.25, scale));
+    const rowStep = Math.round(itemSize * 1.85);
+    const maxRows = Math.min(w.maxItems ?? 5, Math.max(1, Math.floor((bodyH + 2) / rowStep)));
+    if (vms.length === 0) {
+      parts.push(
+        `<text x="${bodyX}" y="${bodyY + 20}" font-size="${itemSize}" fill="${textCol}" fill-opacity="0.6">No virtual machines found</text>`
+      );
+    } else {
+      vms.slice(0, maxRows).forEach((vm, idx) => {
+        const ry = bodyY + itemSize + 4 + idx * rowStep;
+        const badgeW = Math.round(itemSize * 2.9);
+        const badgeH = Math.round(itemSize * 1.15);
+        const badgeY = ry - badgeH + 3;
+        const badgeCol =
+          vm.state === 'running' ? '#10B981' : vm.state === 'paused' ? '#F59E0B' : '#64748B';
+        const stateText =
+          vm.state === 'running' ? 'RUN' : vm.state === 'paused' ? 'PAUSE' : 'OFF';
+        parts.push(
+          `<rect x="${bodyX}" y="${badgeY}" width="${badgeW}" height="${badgeH}" rx="3" fill="${badgeCol}" fill-opacity="0.22" />`
+        );
+        parts.push(
+          `<text x="${bodyX + badgeW / 2}" y="${ry - 1}" text-anchor="middle" font-size="${Math.round(
+            itemSize * 0.68
+          )}" font-weight="700" fill="${badgeCol}">${stateText}</text>`
+        );
+        const ramText =
+          vm.memoryMB >= 1024
+            ? `${(vm.memoryMB / 1024).toFixed(vm.memoryMB % 1024 === 0 ? 0 : 1)}G`
+            : `${vm.memoryMB}M`;
+        const rightStr =
+          vm.state === 'running'
+            ? `${vm.vcpus}c · ${ramText} · ${vm.cpuPercent.toFixed(0)}%`
+            : `${vm.vcpus}c · ${ramText}`;
+        const reserve = rightStr.length * (statSize * 0.62) + badgeW + 18;
+        parts.push(
+          `<text x="${bodyX + badgeW + 8}" y="${ry}" font-size="${itemSize}" fill="${textCol}" fill-opacity="0.95">${escapeXml(
+            truncateChars(vm.name, Math.max(6, Math.floor((bodyW - reserve) / (itemSize * 0.62))))
+          )}</text>`
+        );
+        parts.push(
+          `<text x="${w.x + w.w - 12}" y="${ry}" text-anchor="end" font-size="${statSize}" fill="${textCol}" fill-opacity="0.74">${escapeXml(
+            rightStr
+          )}</text>`
+        );
+      });
+    }
+  } else if (w.type === 'alerts_status') {
+    const summary = collectSystemAlerts(telemetry);
+    const statusCol =
+      summary.errorCount > 0 ? '#EF4444' : summary.totalCount > 0 ? '#F59E0B' : '#10B981';
+    const heroSize = Math.round(Math.max(18, Math.min(26, bodyH * 0.22)) * uiScale);
+    const itemSize = Math.round(13 * Math.min(1.2, scale));
+    const topY = bodyY + heroSize + 2;
+    parts.push(
+      `<text x="${bodyX}" y="${topY}" font-size="${heroSize}" font-weight="700" fill="${statusCol}">${summary.statusLabel}</text>`
+    );
+    parts.push(
+      `<text x="${w.x + w.w - 12}" y="${topY}" text-anchor="end" font-size="${itemSize}" font-weight="600" fill="${textCol}" fill-opacity="0.82">${summary.errorCount} ERR · ${summary.warningCount} WARN</text>`
+    );
+    const listTop = topY + 12;
+    const rowStep = Math.round(itemSize * 1.65);
+    const maxRows = Math.min(w.maxItems ?? 4, Math.max(1, Math.floor((w.y + w.h - 10 - listTop) / rowStep)));
+    if (summary.items.length === 0) {
+      parts.push(
+        `<text x="${bodyX}" y="${listTop + itemSize}" font-size="${itemSize}" fill="#10B981" fill-opacity="0.9">No SMART, pool, thermal, or UPS warnings</text>`
+      );
+    } else {
+      summary.items.slice(0, maxRows).forEach((al, idx) => {
+        const ry = listTop + itemSize + idx * rowStep;
+        const col = al.severity === 'error' ? '#EF4444' : '#F59E0B';
+        parts.push(
+          `<circle cx="${bodyX + 4}" cy="${ry - Math.round(itemSize * 0.34)}" r="3.5" fill="${col}" />`
+        );
+        const rightChars = Math.min(18, al.detail.length);
+        const reserve = rightChars * (itemSize * 0.56) + 22;
+        parts.push(
+          `<text x="${bodyX + 14}" y="${ry}" font-size="${itemSize}" fill="${textCol}" fill-opacity="0.94">${escapeXml(
+            truncateChars(al.title, Math.max(8, Math.floor((bodyW - reserve) / (itemSize * 0.62))))
+          )}</text>`
+        );
+        parts.push(
+          `<text x="${w.x + w.w - 12}" y="${ry}" text-anchor="end" font-size="${Math.round(
+            itemSize * 0.9
+          )}" fill="${col}">${escapeXml(truncateChars(al.detail, 20))}</text>`
         );
       });
     }

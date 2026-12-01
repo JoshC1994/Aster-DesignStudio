@@ -73,9 +73,9 @@ const GUIDE_STEPS: GuideStep[] = [
     areaLabel: 'Entities & Connections Tab',
     title: 'Connect Sources & Build Graphs Effortlessly',
     summary:
-      'Add Home Assistant or custom HTTP/JSON endpoints with the guided wizard, then place numbers, gauges, or multi-entity graphs in one click.',
+      'Add TrueNAS SCALE / HexOS, Home Assistant, or custom HTTP/JSON endpoints with the guided wizard, then place numbers, gauges, or multi-entity graphs in one click.',
     bullets: [
-      'Click + Add Connection to connect Home Assistant or inspect any JSON URL interactively.',
+      'Click + Add Connection to connect TrueNAS SCALE / HexOS, Home Assistant, or any JSON URL interactively.',
       'Rename entity tags or units inline and pick which Screen to place them on.',
       'Check multiple numeric entities and click Build Area Graph or Build Bar Chart.',
     ],

@@ -47,6 +47,7 @@ import type {
   WidgetType,
 } from '../types.ts';
 import {apiFetch} from '../utils/apiClient.ts';
+import {resolveAppIconDataUri} from '../utils/appIcons.ts';
 import {isScreenUnsaved, upsertSavedScreen} from '../utils/screenSave.ts';
 import {LcdWidgetRenderer} from './LcdWidgetRenderer.tsx';
 
@@ -1300,6 +1301,30 @@ export function ScreenStudioView({
                 </select>
               </div>
 
+              {(selectedWidget.type === 'docker_list' ||
+                selectedWidget.type === 'vm_list' ||
+                selectedWidget.type === 'alerts_status' ||
+                selectedWidget.type === 'active_tasks' ||
+                selectedWidget.type === 'active_users' ||
+                selectedWidget.type === 'entity_list') && (
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Max Visible Items ({selectedWidget.maxItems ?? 4})
+                  </label>
+                  <input
+                    type="range"
+                    min={1}
+                    max={10}
+                    step={1}
+                    value={selectedWidget.maxItems ?? 4}
+                    onChange={(e) =>
+                      updateWidget(selectedWidget.id, {maxItems: Number(e.target.value)})
+                    }
+                    className="w-full accent-amber-500"
+                  />
+                </div>
+              )}
+
               {/* Single Entity Assignment for Number & Radial Gauge */}
               {(selectedWidget.type === 'entity_number' || selectedWidget.type === 'apex_radial') && (
                 <div>
@@ -1615,7 +1640,8 @@ export function ScreenStudioView({
                     {(telemetry?.containers ?? [])
                       .filter((c) => c.state === 'running')
                       .map((c) => {
-                        const iconUrl = config.dockerIcons?.[c.name];
+                        const customIconUrl = config.dockerIcons?.[c.name];
+                        const iconUrl = customIconUrl || resolveAppIconDataUri(c.name, c.image);
                         return (
                           <div
                             key={c.id}
@@ -1646,7 +1672,7 @@ export function ScreenStudioView({
                               >
                                 Set
                               </button>
-                              {iconUrl && (
+                              {customIconUrl && (
                                 <button
                                   onClick={() =>
                                     onUpdateConfig((prev) => {

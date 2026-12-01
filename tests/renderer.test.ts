@@ -2,8 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_CONFIG, PREMADE_SCREENS} from '../src/presets.ts';
 import {DISPLAY_HEIGHT, DISPLAY_WIDTH} from '../src/server/aoostar/protocol.ts';
-import {renderScreenToPngBuffer, renderScreenToRgbaBuffer} from '../src/server/frameRenderer.ts';
+import {
+  renderScreenToPngBuffer,
+  renderScreenToRgbaBuffer,
+  resolveDiskPathForMediaUrl,
+} from '../src/server/frameRenderer.ts';
 import {buildExposedEntities} from '../src/server/telemetry.ts';
+import {resolveAppIconDataUri} from '../src/utils/appIcons.ts';
 import type {TelemetrySnapshot} from '../src/types.ts';
 
 function makeSampleTelemetry(): TelemetrySnapshot {
@@ -250,4 +255,79 @@ test('all premade screen layouts fit inside 960x376 without overlaps and respect
     exposedEntities: exposed,
   });
   assert.equal(Buffer.compare(smallScale, largeScale) !== 0, true, 'fontScale presets should visually change rendered output');
+});
+
+test('resolves theme background paths, built-in app icons, vm_list/alerts_status widgets, and update/user entities', () => {
+  const gtaPath = resolveDiskPathForMediaUrl('/src/assets/images/theme_gta6.jpg');
+  assert.ok(gtaPath && gtaPath.endsWith('theme_gta6.jpg'), 'GTA6 background should resolve to disk path');
+  const synthPath = resolveDiskPathForMediaUrl('/src/assets/images/theme_synthwave_1796010093771.jpg');
+  assert.ok(synthPath && synthPath.endsWith('theme_synthwave_1796010093771.jpg'), 'Synthwave background should resolve');
+
+  assert.ok(resolveAppIconDataUri('plex')?.startsWith('data:image/svg+xml;base64,'));
+  assert.ok(resolveAppIconDataUri('immich-server')?.startsWith('data:image/svg+xml;base64,'));
+  assert.equal(resolveAppIconDataUri('unknown-bespoke-service'), null);
+
+  const telemetry: TelemetrySnapshot = {
+    ...makeSampleTelemetry(),
+    containers: [
+      {
+        id: 'c1',
+        name: 'plex',
+        image: 'lscr.io/linuxserver/plex:latest',
+        state: 'running',
+        statusText: 'Up 3d',
+        cpuPercent: 4,
+        memUsedMB: 512,
+        memLimitMB: 2048,
+        ports: '32400',
+        updateAvailable: true,
+      },
+    ],
+    vms: [
+      {
+        id: 'vm1',
+        name: 'HomeAssistant-OS',
+        state: 'running',
+        vcpus: 2,
+        memoryMB: 4096,
+        cpuPercent: 5,
+      },
+    ],
+    sessions: [
+      {
+        id: 's1',
+        username: 'admin',
+        protocol: 'SMB3_11',
+        clientIp: '192.168.1.25',
+        shareOrPath: '/mnt/user',
+        openFiles: 1,
+        durationSec: 120,
+        throughputMBps: 10,
+      },
+    ],
+  };
+
+  const exposed = buildExposedEntities(telemetry, [], [], {});
+  const byId = new Map(exposed.map((e) => [e.id, e]));
+  assert.equal(byId.get('server.active_users_count')?.rawValue, 1);
+  assert.equal(byId.get('nas.active_users')?.rawValue, 1);
+  assert.equal(byId.get('server.updates_available')?.rawValue, 1);
+  assert.equal(byId.get('server.update_ready')?.rawValue, 1);
+  assert.equal(byId.get('nas.update_ready')?.rawValue, 'Update Ready');
+  assert.equal(byId.get('server.vms_running_count')?.rawValue, 1);
+  assert.equal(byId.get('nas.vms_running')?.rawValue, 1);
+
+  const appsVmsScreen = PREMADE_SCREENS.find((s) => s.id === 'scr-apps-vms');
+  const alertsScreen = PREMADE_SCREENS.find((s) => s.id === 'scr-alerts-warnings');
+  assert.ok(appsVmsScreen && alertsScreen);
+
+  for (const scr of [appsVmsScreen, alertsScreen]) {
+    const rgba = renderScreenToRgbaBuffer({
+      screen: scr,
+      telemetry,
+      haEntities: [],
+      exposedEntities: exposed,
+    });
+    assert.equal(rgba.length, DISPLAY_WIDTH * DISPLAY_HEIGHT * 4);
+  }
 });
