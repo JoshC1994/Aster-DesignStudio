@@ -50,6 +50,7 @@ import {
   sendSessionCookie,
 } from './src/server/auth.ts';
 import {
+  assertSafeOutboundUrl,
   AuthSessionSchema,
   ConfigPatchSchema,
   createHostAndAuthMiddleware,
@@ -64,6 +65,7 @@ import {
   MAX_UPLOAD_FILE_BYTES,
   MAX_UPLOADS_TOTAL_BYTES,
   mergeIncomingConfig,
+  normalizeScreenWidgets,
   PENDING_UPLOAD_TTL_MS,
   PushFrameRequestSchema,
   readJsonWithBackupFallback,
@@ -116,6 +118,14 @@ export const APP_VERSION = readAppVersion();
 
 function normalizeLoadedConfig(parsed: Partial<StudioConfig> | null): StudioConfig {
   if (!parsed) return structuredClone(DEFAULT_CONFIG);
+  const screensRaw =
+    Array.isArray(parsed.screens) && parsed.screens.length > 0 ? parsed.screens : DEFAULT_CONFIG.screens;
+  const savedRaw = Array.isArray(parsed.savedScreens) ? parsed.savedScreens : DEFAULT_CONFIG.savedScreens;
+  const deployScreensRaw =
+    Array.isArray(parsed.hardwareDeploy?.screens) && parsed.hardwareDeploy.screens.length > 0
+      ? parsed.hardwareDeploy.screens
+      : DEFAULT_CONFIG.screens;
+
   return {
     ...DEFAULT_CONFIG,
     ...parsed,
@@ -129,15 +139,15 @@ function normalizeLoadedConfig(parsed: Partial<StudioConfig> | null): StudioConf
     },
     entityOverrides: parsed.entityOverrides || {},
     dockerIcons: parsed.dockerIcons || {},
-    screens: Array.isArray(parsed.screens) && parsed.screens.length > 0 ? parsed.screens : DEFAULT_CONFIG.screens,
-    savedScreens: Array.isArray(parsed.savedScreens) ? parsed.savedScreens : DEFAULT_CONFIG.savedScreens,
+    screens: screensRaw.map((s) => normalizeScreenWidgets(s)),
+    savedScreens: savedRaw.map((entry) => ({
+      ...entry,
+      screen: normalizeScreenWidgets(entry.screen),
+    })),
     hardwareDeploy: {
       ...DEFAULT_CONFIG.hardwareDeploy,
       ...(parsed.hardwareDeploy || {}),
-      screens:
-        Array.isArray(parsed.hardwareDeploy?.screens) && parsed.hardwareDeploy.screens.length > 0
-          ? parsed.hardwareDeploy.screens
-          : DEFAULT_CONFIG.screens,
+      screens: deployScreensRaw.map((s) => normalizeScreenWidgets(s)),
     },
     customImages: Array.isArray(parsed.customImages) ? parsed.customImages : [],
   };
@@ -1087,18 +1097,8 @@ export function createStudioApp(options?: {
 
     const baseUrl = normalizeTrueNasBaseUrl(parsed.data.truenasUrl);
     try {
-      // Pre-validate URL with SSRF guard before detailed poll so invalid/blocked hosts return HTTP 403 cleanly
-      await safeOutboundFetch(`${baseUrl}/api/v2.0/system/info`, {
-        headers: {Authorization: `Bearer ${tokenToUse}`, Accept: 'application/json'},
-        timeoutMs: 4000,
-        maxBytes: DEFAULT_UPSTREAM_MAX_BYTES,
-      }).catch((err) => {
-        const rawMsg = err instanceof Error ? err.message : String(err);
-        if (/SSRF|blocked|scheme|Invalid URL|embedded credentials|hostname is missing/i.test(rawMsg)) {
-          throw err;
-        }
-        return null;
-      });
+      // Pre-validate URL with SSRF guard before WebSocket /api/current connection so invalid/blocked hosts return HTTP 403 cleanly
+      await assertSafeOutboundUrl(baseUrl);
 
       const tnRes = await fetchTrueNasData(
         true,
@@ -1110,7 +1110,7 @@ export function createStudioApp(options?: {
         res.json({
           ok: false,
           status: 502,
-          message: tnRes.error || 'Unable to connect to TrueNAS / HexOS API v2.0.',
+          message: tnRes.error || 'Unable to connect to TrueNAS / HexOS WebSocket API (/api/current).',
         });
         return;
       }

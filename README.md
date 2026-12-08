@@ -26,7 +26,7 @@ Many mini-PC and NAS owners avoid proprietary OEM Windows display utilities beca
 - **Zero Cloud / Zero Phone-Home**: Runs entirely inside your LAN; no external analytics, telemetry, or vendor accounts.
 - **Hardened Authentication & Network Guards**: Salted `scrypt` credential storage (`data/credentials.json` mode `0600`), LAN-only guard while using default credentials, login rate limiting, hashed API tokens, host-header & `Origin` CSRF validation, outbound SSRF IP/CIDR filtering, and magic-byte upload validation (user SVG uploads blocked).
 - **Non-Root Container Execution**: `docker-entrypoint.sh` handles host volume & USB `/dev/ttyACM*` group permissions cleanly at boot and immediately drops privileges to UID/GID `1000:1000` (`node`) via `gosu`.
-- **OS-Agnostic Native Telemetry**: Runs natively across **Unraid**, **TrueNAS SCALE**, **HexOS**, and standard **Linux Docker / Compose** hosts—automatically pulling native OS entities for each platform (Unraid `emhttp`, KVM/libvirt VMs, OpenZFS ARC & pool health, TrueNAS / HexOS REST API v2.0, `hwmon` thermals, GPU metrics, and running Docker containers/apps).
+- **OS-Agnostic Native Telemetry**: Runs natively across **Unraid**, **TrueNAS SCALE**, **HexOS**, and standard **Linux Docker / Compose** hosts—automatically pulling native OS entities for each platform (Unraid `emhttp`, KVM/libvirt VMs, OpenZFS ARC & pool health, TrueNAS / HexOS WebSocket JSON-RPC 2.0 `/api/current`, `hwmon` thermals, GPU metrics, and running Docker containers/apps).
 
 ---
 
@@ -73,8 +73,8 @@ Cleanly separated sections for **Screens & Rotation**, **Entities & Connections*
 | Platform | Native Entities & Sources Collected Automatically |
 |---|---|
 | **Unraid OS** | `/var/local/emhttp` array/parity state & disk SMART/temps, Mover status, Unraid Management Agent (optional), Docker socket + `/var/lib/docker/unraid-update-status.json`, KVM/QEMU libvirt VMs (`/etc/libvirt/qemu` + `/proc`), `smbstatus`, `hwmon` / `lm-sensors`, GPU (`nvidia-smi` / `intel_gpu_top` / `radeontop` / DRM) |
-| **TrueNAS SCALE** | Native `/proc/spl/kstat/zfs/arcstats` (ZFS ARC hit ratio & cache GB), TrueNAS REST API v2.0 (ZFS pools, scrubs, disks/temps, Apps, VMs, UPS, alerts), host `hwmon`, GPU telemetry, Docker socket |
-| **HexOS** | Automatic HexOS branding & TrueNAS SCALE API v2.0 backend integration (ZFS pools, storage alerts, Apps, VMs, drives, ARC stats) |
+| **TrueNAS SCALE** | Native `/proc/spl/kstat/zfs/arcstats` (ZFS ARC hit ratio & cache GB), TrueNAS WebSocket JSON-RPC 2.0 `/api/current` (with legacy REST fallback — ZFS pools, scrubs, disks/temps, Apps, VMs, UPS, alerts), host `hwmon`, GPU telemetry, Docker socket |
+| **HexOS** | Automatic HexOS branding & TrueNAS SCALE WebSocket JSON-RPC 2.0 `/api/current` backend integration (ZFS pools, storage alerts, Apps, VMs, drives, ARC stats) |
 | **Linux / Docker** | `procfs` CPU/RAM/load/network, `df` filesystems & ZFS pools, Docker socket containers, `virsh` / QEMU VMs, `smbstatus` / `who` active users, `/sys/class/hwmon` & RAPL power, GPU sysfs/CLI |
 
 ---
@@ -118,7 +118,7 @@ In **Docker -> Add Container**, fill in:
 
 ### Option 2: TrueNAS SCALE & HexOS
 
-TrueNAS SCALE (24.10 Electric Eel+ with Docker Apps) and HexOS both run on TrueNAS's Docker engine and REST API v2.0.
+TrueNAS SCALE (24.10+ / 25+ / 26+) and HexOS both run on TrueNAS's Docker engine and JSON-RPC 2.0 WebSocket API (`/api/current`, with automatic REST fallback for older releases).
 
 #### Method A — TrueNAS SCALE 24.10+ ("Install via YAML" Custom App)
 1. In the TrueNAS UI, go to **Apps -> Discover Apps -> Three-dot menu (`⋮`) -> Install via YAML**.
@@ -326,7 +326,7 @@ npm start
 ## Acknowledgements & Thanks
 
 - **[zehnm / aoostar-rs (`asterctl`)](https://github.com/zehnm/aoostar-rs)** — Huge shoutout to **zehnm** for reverse-engineering and documenting the Aoostar WTR MAX / GEM12+ PRO USB-UART display protocol (`VID 0x0416`, `PID 0x90A1`, `960×376` RGB565 LE framing). **Aster Design Studio** takes its name from **`asterctl`** (*Aster*: Greek for *star*, echoing *AOOSTAR*).
-- **ApexCharts**, **`omggif`**, & **`@resvg/resvg-js`** — Powering live charting, multi-frame GIF playback, and crisp headless frame rendering.
+- **Plotly.js (MIT)**, **`omggif`**, & **`@resvg/resvg-js`** — Powering live charting, multi-frame GIF playback, and crisp headless frame rendering.
 - **Unraid, TrueNAS & Self-Hosted Community** — Real-hardware testing, serial diagnostics feedback, and multi-OS improvements.
 
 ---

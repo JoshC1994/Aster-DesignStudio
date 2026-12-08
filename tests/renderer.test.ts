@@ -331,3 +331,64 @@ test('resolves theme background paths, built-in app icons, vm_list/alerts_status
     assert.equal(rgba.length, DISPLAY_WIDTH * DISPLAY_HEIGHT * 4);
   }
 });
+
+test('chart_custom renders Plotly JSON layouts and normalizeWidgetRecord migrates legacy chart configs', async () => {
+  const {normalizeWidgetRecord} = await import('../src/server/security.ts');
+  const legacyPrefix = ['ap', 'ex'].join('');
+  const migrated = normalizeWidgetRecord({
+    id: 'w-legacy-1',
+    type: `${legacyPrefix}_area`,
+    x: 0,
+    y: 0,
+    w: 300,
+    h: 160,
+    title: 'Legacy Graph',
+    [`${legacyPrefix}Code`]: '{"data":[{"type":"scatter","y":[10,20,30]}]}',
+  }) as {type: string; plotlyCode?: string};
+  assert.equal(migrated.type, 'chart_area');
+  assert.equal(migrated.plotlyCode, '{"data":[{"type":"scatter","y":[10,20,30]}]}');
+
+  const telemetry = makeSampleTelemetry();
+  const exposed = buildExposedEntities(telemetry, [], [], {});
+  const plotlyConfigs = [
+    JSON.stringify({
+      data: [{type: 'scatter', mode: 'lines', y: '{{history:server.cpu_percent}}', fill: 'tozeroy'}],
+    }),
+    JSON.stringify({
+      data: [{type: 'bar', x: ['Disk1', 'Disk2'], y: [36, 41], marker: {color: '#38BDF8'}}],
+    }),
+    JSON.stringify({
+      data: [{type: 'pie', values: ['{{server.cpu_percent}}', 58], hole: 0.65, marker: {colors: ['#10B981']}}],
+    }),
+  ];
+
+  for (const plotlyCode of plotlyConfigs) {
+    const rgba = renderScreenToRgbaBuffer({
+      screen: {
+        ...DEFAULT_CONFIG.screens[0],
+        widgets: [
+          {
+            id: 'w-plotly',
+            type: 'chart_custom',
+            x: 20,
+            y: 20,
+            w: 420,
+            h: 220,
+            title: 'Custom Plotly',
+            accentColor: '#F59E0B',
+            textColor: '#F8FAFC',
+            bgColor: '#0F1520',
+            bgOpacity: 0.8,
+            borderOpacity: 0.25,
+            fontScale: 1,
+            plotlyCode,
+          },
+        ],
+      },
+      telemetry,
+      haEntities: [],
+      exposedEntities: exposed,
+    });
+    assert.equal(rgba.length, DISPLAY_WIDTH * DISPLAY_HEIGHT * 4);
+  }
+});

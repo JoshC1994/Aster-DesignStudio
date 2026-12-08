@@ -118,7 +118,7 @@ export function ExposedEntitiesView({
     onNavigateToScreens({edit: true});
   };
 
-  const addMultiEntityWidget = (type: 'apex_area' | 'apex_bar' | 'entity_list') => {
+  const addMultiEntityWidget = (type: 'chart_area' | 'chart_bar' | 'entity_list') => {
     const pool =
       type === 'entity_list'
         ? selectedEntities
@@ -467,7 +467,7 @@ export function ExposedEntitiesView({
             <button
               type="button"
               disabled={selectedNumericCount === 0}
-              onClick={() => addMultiEntityWidget('apex_area')}
+              onClick={() => addMultiEntityWidget('chart_area')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-amber-500 text-slate-950 hover:bg-amber-400 text-xs font-semibold disabled:opacity-40"
             >
               <TrendingUp className="w-3.5 h-3.5" />
@@ -476,7 +476,7 @@ export function ExposedEntitiesView({
             <button
               type="button"
               disabled={selectedNumericCount === 0}
-              onClick={() => addMultiEntityWidget('apex_bar')}
+              onClick={() => addMultiEntityWidget('chart_bar')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-300 dark:border-[#263042] bg-white dark:bg-[#141A26] text-xs font-medium text-slate-800 dark:text-slate-200 hover:border-amber-500/60 disabled:opacity-40"
             >
               <BarChart3 className="w-3.5 h-3.5 text-sky-500" />
@@ -596,7 +596,7 @@ export function ExposedEntitiesView({
                           <>
                             <button
                               type="button"
-                              onClick={() => addWidgetForEntity(entity, 'apex_area')}
+                              onClick={() => addWidgetForEntity(entity, 'chart_area')}
                               className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 dark:bg-[#161E2E] border border-slate-300 dark:border-[#263042] text-[11px] text-slate-800 dark:text-slate-200 hover:border-sky-500/60"
                               title="Add as Area / Line Graph"
                             >
@@ -605,7 +605,7 @@ export function ExposedEntitiesView({
                             </button>
                             <button
                               type="button"
-                              onClick={() => addWidgetForEntity(entity, 'apex_radial')}
+                              onClick={() => addWidgetForEntity(entity, 'chart_radial')}
                               className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 dark:bg-[#161E2E] border border-slate-300 dark:border-[#263042] text-[11px] text-slate-800 dark:text-slate-200 hover:border-emerald-500/60"
                               title="Add as Radial Gauge"
                             >

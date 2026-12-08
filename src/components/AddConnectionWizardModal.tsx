@@ -356,7 +356,7 @@ export function AddConnectionWizardModal({
                   TrueNAS SCALE / HexOS
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                  Pull ZFS pool health, capacity, scrub progress, drive temps, alerts, Apps, and VMs via REST API v2.0.
+                  Pull ZFS pool health, capacity, scrub progress, drive temps, alerts, Apps, and VMs via WebSocket JSON-RPC (<code className="font-mono">/api/current</code>).
                 </p>
                 <div className="mt-2.5 text-[11px] font-mono text-amber-600 dark:text-amber-400 flex items-center gap-1">
                   <span>{config.integrations.truenasEnabled ? 'Configured' : 'Configure'}</span>
@@ -464,7 +464,7 @@ export function AddConnectionWizardModal({
                   className="w-full px-3 py-2 rounded bg-slate-50 dark:bg-[#0B0E14] border border-slate-300 dark:border-[#263042] text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
                 />
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                  HexOS runs on TrueNAS SCALE&apos;s <code className="font-mono">/api/v2.0</code> engine. Use your NAS LAN IP (use <code className="font-mono">http://</code> unless your NAS has a trusted TLS certificate).
+                  Connects over TrueNAS SCALE&apos;s <code className="font-mono">/api/current</code> WebSocket JSON-RPC 2.0 API (with automatic REST fallback on older builds). Use your NAS LAN IP (use <code className="font-mono">http://</code> unless your NAS has a trusted TLS certificate).
                 </p>
               </div>
 

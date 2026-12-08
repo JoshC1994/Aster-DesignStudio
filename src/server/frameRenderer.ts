@@ -1159,7 +1159,7 @@ function renderWidgetSvg(params: {
         truncateChars(friendly, Math.max(8, Math.floor(bodyW / (subSize * 0.62))))
       )}</text>`
     );
-  } else if (w.type === 'apex_area') {
+  } else if (w.type === 'chart_area') {
     const palette = [
       accent,
       ...MULTI_SERIES_PALETTE.filter((c) => c.toLowerCase() !== accent.toLowerCase()),
@@ -1220,7 +1220,7 @@ function renderWidgetSvg(params: {
         yMaxOverride: yMax,
       })
     );
-  } else if (w.type === 'apex_radial') {
+  } else if (w.type === 'chart_radial') {
     let value: number | null = null;
     let unit = '%';
     let label = 'Value';
@@ -1273,7 +1273,7 @@ function renderWidgetSvg(params: {
         label
       )}</text>`
     );
-  } else if (w.type === 'apex_bar' || w.type === 'apex_hbar') {
+  } else if (w.type === 'chart_bar' || w.type === 'chart_hbar') {
     const items =
       boundEntities.length > 0
         ? boundEntities.slice(0, 6).map((e) => ({
@@ -1293,7 +1293,7 @@ function renderWidgetSvg(params: {
       );
     } else {
       const maxVal = Math.max(10, ...items.map((i) => i.val));
-      if (w.type === 'apex_hbar') {
+      if (w.type === 'chart_hbar') {
         const hSize = Math.round(12.5 * Math.min(1.25, scale));
         const rowH = Math.min(32, Math.max(20, Math.floor(bodyH / items.length)));
         items.forEach((it, idx) => {
@@ -1345,9 +1345,9 @@ function renderWidgetSvg(params: {
         });
       }
     }
-  } else if (w.type === 'apex_custom') {
+  } else if (w.type === 'chart_custom') {
     try {
-      let hydrated = (w.apexCode || '{}').replace(/"\{\{history:([^}]+)\}\}"/g, (_m, id: string) => {
+      let hydrated = (w.plotlyCode || '{}').replace(/"\{\{history:([^}]+)\}\}"/g, (_m, id: string) => {
         const ent = exposedEntities.find((e) => e.id === id.trim());
         return JSON.stringify(ent?.history ?? []);
       });
@@ -1356,15 +1356,23 @@ function renderWidgetSvg(params: {
         return JSON.stringify(ent?.numericValue ?? ent?.rawValue ?? 0);
       });
       const parsed = JSON.parse(hydrated) as {
-        chart?: {type?: string};
-        colors?: string[];
-        stroke?: {curve?: string};
-        series?: Array<{name?: string; data?: number[]} | number>;
+        data?: Array<{
+          type?: string;
+          name?: string;
+          x?: unknown[];
+          y?: unknown[];
+          values?: unknown[];
+          labels?: unknown[];
+          fill?: string;
+          line?: {color?: string; shape?: string};
+          marker?: {color?: string; colors?: string[]};
+        }>;
       };
-      const chartType = parsed.chart?.type || 'area';
-      const cols = Array.isArray(parsed.colors) && parsed.colors.length > 0 ? parsed.colors : [accent];
-      if (chartType === 'radialBar' || chartType === 'donut') {
-        const firstVal = typeof parsed.series?.[0] === 'number' ? parsed.series[0] : 0;
+      const traces = Array.isArray(parsed.data) ? parsed.data : [];
+      const firstTrace = traces[0];
+      if (firstTrace?.type === 'pie') {
+        const firstVal = Number(firstTrace.values?.[0] ?? 0) || 0;
+        const pieColor = safeColor(firstTrace.marker?.colors?.[0], accent);
         const cx = bodyX + bodyW / 2;
         const cy = bodyY + bodyH / 2 + 2;
         const r = Math.max(20, Math.min(bodyW, bodyH) * 0.43);
@@ -1374,10 +1382,7 @@ function renderWidgetSvg(params: {
         );
         if (firstVal > 0) {
           parts.push(
-            `<path d="${describeArc(cx, cy, r, 0, (Math.min(100, firstVal) / 100) * 360)}" fill="none" stroke="${safeColor(
-              cols[0],
-              accent
-            )}" stroke-width="${strokeW}" stroke-linecap="round" />`
+            `<path d="${describeArc(cx, cy, r, 0, (Math.min(100, firstVal) / 100) * 360)}" fill="none" stroke="${pieColor}" stroke-width="${strokeW}" stroke-linecap="round" />`
           );
         }
         parts.push(
@@ -1385,16 +1390,43 @@ function renderWidgetSvg(params: {
             firstVal
           )}%</text>`
         );
+      } else if (firstTrace?.type === 'bar') {
+        const yVals = Array.isArray(firstTrace.y) ? firstTrace.y.map(Number) : [];
+        const xLbls = Array.isArray(firstTrace.x) ? firstTrace.x.map(String) : [];
+        const items = yVals
+          .map((val, idx) => ({label: xLbls[idx] || `#${idx + 1}`, val: Number.isFinite(val) ? val : 0}))
+          .slice(0, 6);
+        const maxVal = Math.max(10, ...items.map((i) => i.val));
+        const barCol = safeColor(firstTrace.marker?.color, accent);
+        const valSize = Math.round(12 * Math.min(1.25, scale));
+        const lblSize = Math.round(11 * Math.min(1.2, scale));
+        const colStep = bodyW / Math.max(1, items.length);
+        const barW = Math.max(14, Math.min(54, colStep * 0.58));
+        const chartBaseY = bodyY + bodyH - (lblSize + 8);
+        const maxBarH = Math.max(16, bodyH - (lblSize + valSize + 18));
+        items.forEach((it, idx) => {
+          const cx = bodyX + idx * colStep + colStep / 2;
+          const bh = Math.max(3, Math.round((Math.max(0, it.val) / maxVal) * maxBarH));
+          const bx = cx - barW / 2;
+          const by = chartBaseY - bh;
+          parts.push(`<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh}" rx="3" fill="${barCol}" />`);
+          parts.push(
+            `<text x="${cx.toFixed(1)}" y="${(by - 5).toFixed(1)}" text-anchor="middle" font-size="${valSize}" font-weight="700" fill="${textCol}">${escapeXml(
+              `${Math.round(it.val)}`
+            )}</text>`
+          );
+          parts.push(
+            `<text x="${cx.toFixed(1)}" y="${bodyY + bodyH - 2}" text-anchor="middle" font-size="${lblSize}" fill="#94A3B8">${escapeXml(
+              truncateChars(it.label, 8)
+            )}</text>`
+          );
+        });
       } else {
-        const seriesList = Array.isArray(parsed.series)
-          ? parsed.series
-              .filter((s): s is {name?: string; data?: number[]} => typeof s === 'object' && s !== null)
-              .map((s, idx) => ({
-                name: s.name || `Series ${idx + 1}`,
-                color: safeColor(cols[idx % cols.length], accent),
-                data: Array.isArray(s.data) ? s.data.map(Number).filter((n) => Number.isFinite(n)) : [],
-              }))
-          : [];
+        const seriesList = traces.map((t, idx) => ({
+          name: t.name || `Series ${idx + 1}`,
+          color: safeColor(t.line?.color || t.marker?.color, MULTI_SERIES_PALETTE[idx % MULTI_SERIES_PALETTE.length] || accent),
+          data: Array.isArray(t.y) ? t.y.map(Number).filter((n) => Number.isFinite(n)) : [],
+        }));
         parts.push(
           renderLineAreaSeriesSvg({
             x: bodyX,
@@ -1402,8 +1434,8 @@ function renderWidgetSvg(params: {
             w: bodyW,
             h: bodyH,
             seriesList,
-            isArea: chartType !== 'line',
-            isSmooth: parsed.stroke?.curve !== 'straight',
+            isArea: firstTrace?.fill === 'tozeroy' || firstTrace?.fill === 'tonexty',
+            isSmooth: firstTrace?.line?.shape !== 'linear',
             unit: '',
             textColor: textCol,
             uid,
@@ -1413,7 +1445,7 @@ function renderWidgetSvg(params: {
       }
     } catch {
       parts.push(
-        `<text x="${bodyX}" y="${bodyY + 20}" font-size="13" fill="#F87171">Invalid ApexCharts JSON</text>`
+        `<text x="${bodyX}" y="${bodyY + 20}" font-size="13" fill="#F87171">Invalid Plotly JSON</text>`
       );
     }
   }

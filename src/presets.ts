@@ -384,26 +384,23 @@ export const LCD_THEMES: LcdTheme[] = [
   },
 ];
 
-export const DEFAULT_APEX_CODE = `{
-  "chart": {
-    "type": "area",
-    "sparkline": { "enabled": false }
-  },
-  "colors": ["#F59E0B"],
-  "stroke": { "curve": "smooth", "width": 2 },
-  "fill": {
-    "type": "gradient",
-    "gradient": { "opacityFrom": 0.45, "opacityTo": 0.05 }
-  },
-  "series": [
+export const DEFAULT_PLOTLY_CODE = `{
+  "data": [
     {
+      "type": "scatter",
+      "mode": "lines",
       "name": "CPU %",
-      "data": "{{history:server.cpu_percent}}"
+      "y": "{{history:server.cpu_percent}}",
+      "fill": "tozeroy",
+      "fillcolor": "rgba(245, 158, 11, 0.22)",
+      "line": { "color": "#F59E0B", "width": 2.5, "shape": "spline" }
     }
   ],
-  "xaxis": { "labels": { "show": false }, "axisBorder": { "show": false } },
-  "yaxis": { "min": 0, "max": 100, "labels": { "style": { "colors": "#94A3B8" } } },
-  "grid": { "borderColor": "rgba(148,163,184,0.14)" }
+  "layout": {
+    "margin": { "l": 30, "r": 8, "t": 8, "b": 10 },
+    "xaxis": { "visible": false },
+    "yaxis": { "range": [0, 100], "gridcolor": "rgba(148,163,184,0.14)", "tickfont": { "color": "#94A3B8", "size": 10 } }
+  }
 }`;
 
 export const DEFAULT_HTML_CODE = `<div style="display:flex;flex-direction:column;justify-content:space-between;height:100%;padding:12px 14px;">
@@ -459,7 +456,7 @@ export const WIDGET_CATALOG: Array<{
     description: 'Combine multiple entities in one clean table',
   },
   {
-    type: 'apex_area',
+    type: 'chart_area',
     label: 'Line / Area Graph',
     category: 'Generic Blocks',
     defaultW: 360,
@@ -467,7 +464,7 @@ export const WIDGET_CATALOG: Array<{
     description: 'Multi-entity real-time line or area chart',
   },
   {
-    type: 'apex_radial',
+    type: 'chart_radial',
     label: 'Radial Gauge',
     category: 'Generic Blocks',
     defaultW: 208,
@@ -475,7 +472,7 @@ export const WIDGET_CATALOG: Array<{
     description: 'Circular gauge bound to a percentage entity',
   },
   {
-    type: 'apex_bar',
+    type: 'chart_bar',
     label: 'Vertical Bar',
     category: 'Generic Blocks',
     defaultW: 360,
@@ -483,7 +480,7 @@ export const WIDGET_CATALOG: Array<{
     description: 'Compare multiple numeric entities as columns',
   },
   {
-    type: 'apex_hbar',
+    type: 'chart_hbar',
     label: 'Horizontal Bar',
     category: 'Generic Blocks',
     defaultW: 360,
@@ -531,12 +528,12 @@ export const WIDGET_CATALOG: Array<{
     description: 'Write raw HTML & CSS with live {{entity_id}} tags',
   },
   {
-    type: 'apex_custom',
-    label: 'Custom ApexCharts Code',
+    type: 'chart_custom',
+    label: 'Custom Plotly Chart',
     category: 'Custom Code & Media',
     defaultW: 400,
     defaultH: 200,
-    description: 'Write standard ApexCharts JSON with live data tags',
+    description: 'Write standard Plotly JSON ({data, layout}) with live data tags',
   },
   {
     type: 'docker_list',
@@ -602,26 +599,26 @@ export function createWidgetFromType(type: WidgetType, x = 24, y = 24): ScreenWi
     entityId:
       type === 'entity_number'
         ? 'server.cpu_temp'
-        : type === 'apex_area'
+        : type === 'chart_area'
           ? 'server.cpu_percent'
-          : type === 'apex_radial'
+          : type === 'chart_radial'
             ? 'server.array_used_pct'
             : undefined,
     entityIds:
       type === 'entity_list'
         ? ['server.cpu_percent', 'server.ram_percent', 'server.cpu_temp', 'server.array_used_pct']
-        : type === 'apex_area'
+        : type === 'chart_area'
           ? ['server.cpu_percent', 'server.ram_percent']
-          : type === 'apex_bar' || type === 'apex_hbar'
+          : type === 'chart_bar' || type === 'chart_hbar'
             ? ['disk.parity1.temp_c', 'disk.disk1.temp_c', 'disk.disk2.temp_c', 'disk.nvme0.temp_c']
             : undefined,
     chartVariant: 'area',
     binding:
-      type === 'apex_area'
+      type === 'chart_area'
         ? 'cpu_percent'
-        : type === 'apex_radial'
+        : type === 'chart_radial'
           ? 'array_percent'
-          : type === 'apex_bar'
+          : type === 'chart_bar'
             ? 'disk_temps'
             : undefined,
     haEntityId: type === 'ha_entity' ? '' : undefined,
@@ -629,7 +626,7 @@ export function createWidgetFromType(type: WidgetType, x = 24, y = 24): ScreenWi
     htmlCode: type === 'custom_html' ? DEFAULT_HTML_CODE : undefined,
     imageUrl: type === 'image_layer' ? PRESET_BACKGROUNDS[2].url : undefined,
     imageFit: 'cover',
-    apexCode: type === 'apex_custom' ? DEFAULT_APEX_CODE : undefined,
+    plotlyCode: type === 'chart_custom' ? DEFAULT_PLOTLY_CODE : undefined,
     maxItems: 4,
     chartSmooth: true,
   };
@@ -679,7 +676,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-ov-chart',
-        type: 'apex_area',
+        type: 'chart_area',
         x: 328,
         y: 16,
         w: 364,
@@ -697,7 +694,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-ov-radial',
-        type: 'apex_radial',
+        type: 'chart_radial',
         x: 704,
         y: 16,
         w: 240,
@@ -758,7 +755,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-dt-bar',
-        type: 'apex_bar',
+        type: 'chart_bar',
         x: 488,
         y: 16,
         w: 456,
@@ -851,7 +848,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-ng-netchart',
-        type: 'apex_area',
+        type: 'chart_area',
         x: 16,
         y: 160,
         w: 612,
@@ -869,7 +866,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-ng-ram',
-        type: 'apex_radial',
+        type: 'chart_radial',
         x: 640,
         y: 160,
         w: 304,
@@ -978,7 +975,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
     widgets: [
       {
         id: 'w-nt-bars',
-        type: 'apex_bar',
+        type: 'chart_bar',
         x: 16,
         y: 16,
         w: 516,
@@ -994,7 +991,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-nt-hbar',
-        type: 'apex_hbar',
+        type: 'chart_hbar',
         x: 544,
         y: 16,
         w: 400,
@@ -1010,7 +1007,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-nt-area',
-        type: 'apex_area',
+        type: 'chart_area',
         x: 16,
         y: 212,
         w: 612,
@@ -1028,7 +1025,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-nt-radial',
-        type: 'apex_radial',
+        type: 'chart_radial',
         x: 640,
         y: 212,
         w: 304,
@@ -1073,7 +1070,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-dn-net',
-        type: 'apex_area',
+        type: 'chart_area',
         x: 488,
         y: 16,
         w: 456,
@@ -1187,7 +1184,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-hw-array',
-        type: 'apex_radial',
+        type: 'chart_radial',
         x: 776,
         y: 20,
         w: 164,
@@ -1204,7 +1201,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-hw-chart',
-        type: 'apex_area',
+        type: 'chart_area',
         x: 20,
         y: 168,
         w: 920,
@@ -1268,7 +1265,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-oem-chart',
-        type: 'apex_area',
+        type: 'chart_area',
         x: 328,
         y: 16,
         w: 364,
@@ -1287,7 +1284,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-oem-radial',
-        type: 'apex_radial',
+        type: 'chart_radial',
         x: 704,
         y: 16,
         w: 240,
@@ -1348,7 +1345,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-zfs-arc',
-        type: 'apex_radial',
+        type: 'chart_radial',
         x: 16,
         y: 194,
         w: 296,
@@ -1364,7 +1361,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-zfs-perf',
-        type: 'apex_area',
+        type: 'chart_area',
         x: 324,
         y: 16,
         w: 620,
@@ -1411,7 +1408,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
     widgets: [
       {
         id: 'w-gpu-util',
-        type: 'apex_radial',
+        type: 'chart_radial',
         x: 16,
         y: 16,
         w: 224,
@@ -1521,7 +1518,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-dh-radial',
-        type: 'apex_radial',
+        type: 'chart_radial',
         x: 588,
         y: 16,
         w: 356,
@@ -1552,7 +1549,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
       },
       {
         id: 'w-dh-bars',
-        type: 'apex_bar',
+        type: 'chart_bar',
         x: 588,
         y: 172,
         w: 356,
@@ -1582,7 +1579,7 @@ export const PREMADE_SCREENS: LcdScreen[] = [
     widgets: [
       {
         id: 'w-ntw-area',
-        type: 'apex_area',
+        type: 'chart_area',
         x: 16,
         y: 16,
         w: 612,

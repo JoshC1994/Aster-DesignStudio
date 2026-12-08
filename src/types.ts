@@ -260,11 +260,11 @@ export type WidgetType =
   | 'active_users'
   | 'disk_thermals'
   | 'ha_entity'
-  | 'apex_area'
-  | 'apex_radial'
-  | 'apex_bar'
-  | 'apex_hbar'
-  | 'apex_custom'
+  | 'chart_area'
+  | 'chart_radial'
+  | 'chart_bar'
+  | 'chart_hbar'
+  | 'chart_custom'
   | 'custom_html'
   | 'image_layer'
   | 'custom_text'
@@ -311,7 +311,7 @@ export interface ScreenWidget {
   bgImageUrl?: string;
   bgImageFit?: 'cover' | 'contain';
   bgImageOpacity?: number;
-  apexCode?: string;
+  plotlyCode?: string;
   maxItems?: number;
   chartSmooth?: boolean;
 }

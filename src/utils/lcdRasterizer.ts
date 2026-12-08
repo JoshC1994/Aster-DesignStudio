@@ -157,7 +157,7 @@ export async function rasterizeScreenToRgbaBase64(
     if (w.type === 'entity_number') {
       const ent = exposedEntities.find((e) => e.id === w.entityId);
       valueText = ent ? `${ent.rawValue}${ent.unit ? ` ${ent.unit}` : ''}` : '—';
-    } else if (w.type === 'entity_list' || w.type === 'apex_hbar' || w.type === 'apex_bar') {
+    } else if (w.type === 'entity_list' || w.type === 'chart_hbar' || w.type === 'chart_bar') {
       const ids = w.entityIds ?? [];
       const firstEnt = exposedEntities.find((e) => e.id === ids[0]);
       valueText = firstEnt

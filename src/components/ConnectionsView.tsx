@@ -290,7 +290,7 @@ export function ConnectionsView({
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* TrueNAS SCALE / HexOS REST API */}
+        {/* TrueNAS SCALE / HexOS WebSocket JSON-RPC 2.0 API */}
         <section className="rounded-lg border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F131C] p-5 space-y-4 shadow-xs dark:shadow-none">
           <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-200 dark:border-[#1F2937]">
             <div>
@@ -299,7 +299,7 @@ export function ConnectionsView({
                 TrueNAS SCALE / HexOS API
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                Expose native ZFS pool capacity &amp; health, scrub state, alerts, drives, Apps, and VMs.
+                Expose native ZFS pool capacity &amp; health, scrub state, alerts, drives, Apps, and VMs over JSON-RPC 2.0 (<code className="font-mono">/api/current</code>).
               </p>
             </div>
             <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">

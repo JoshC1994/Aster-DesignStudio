@@ -136,7 +136,7 @@ export function InfoView({onOpenGuide, uiTheme, onChangeUiTheme}: InfoViewProps)
             Multi-OS Platform Support
           </div>
           <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-            Runs natively on <strong className="text-slate-800 dark:text-slate-200">Unraid</strong>, <strong className="text-slate-800 dark:text-slate-200">TrueNAS SCALE</strong>, <strong className="text-slate-800 dark:text-slate-200">HexOS</strong>, and standard <strong className="text-slate-800 dark:text-slate-200">Linux Docker / Compose</strong> hosts with USB passthrough (<code className="font-mono">/dev/ttyACM0</code>). Automatically collects native platform entities including Unraid array/parity status, OpenZFS ARC &amp; pool health, TrueNAS / HexOS REST API v2.0 metrics, Linux <code className="font-mono">hwmon</code> thermals, GPU telemetry, running Docker containers (with built-in app icons), KVM / libvirt virtual machines, active users, and update-ready flags. Note: This project was vibecoded with rapid iterative refinement and transparent open-source testing.
+            Runs natively on <strong className="text-slate-800 dark:text-slate-200">Unraid</strong>, <strong className="text-slate-800 dark:text-slate-200">TrueNAS SCALE</strong>, <strong className="text-slate-800 dark:text-slate-200">HexOS</strong>, and standard <strong className="text-slate-800 dark:text-slate-200">Linux Docker / Compose</strong> hosts with USB passthrough (<code className="font-mono">/dev/ttyACM0</code>). Automatically collects native platform entities including Unraid array/parity status, OpenZFS ARC &amp; pool health, TrueNAS / HexOS WebSocket JSON-RPC 2.0 (<code className="font-mono">/api/current</code>) metrics, Linux <code className="font-mono">hwmon</code> thermals, GPU telemetry, running Docker containers (with built-in app icons), KVM / libvirt virtual machines, active users, and update-ready flags. Note: This project was vibecoded with rapid iterative refinement and transparent open-source testing.
           </p>
         </div>
 
@@ -158,7 +158,7 @@ export function InfoView({onOpenGuide, uiTheme, onChangeUiTheme}: InfoViewProps)
               <strong className="text-slate-800 dark:text-slate-200">Aster Design Studio</strong> takes its name from <code className="font-mono">asterctl</code> in <span className="font-semibold text-slate-900 dark:text-slate-100">zehnm</span>&apos;s build — where <em>Aster</em> (Greek for <em>star</em>) echoes <em>AOOSTAR</em>.
             </li>
             <li>
-              <span className="font-semibold text-slate-900 dark:text-slate-100">ApexCharts</span> — Interactive charting engine powering real-time graphs, gauges, and custom screen visualizations.
+              <span className="font-semibold text-slate-900 dark:text-slate-100">Plotly.js</span> — MIT-licensed charting engine powering real-time graphs, gauges, and custom screen visualizations.
             </li>
             <li>
               <span className="font-semibold text-slate-900 dark:text-slate-100">Self-Hosted &amp; Unraid Community</span> — Hardware testing, feedback, and Community Applications support.
@@ -172,7 +172,7 @@ export function InfoView({onOpenGuide, uiTheme, onChangeUiTheme}: InfoViewProps)
             Copyright (c) 2026 JoshC1994. Released under the MIT / Apache-2.0 Open Source License. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files, to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, subject to the standard warranty disclaimer.
           </p>
           <p className="text-[11px] font-mono text-slate-500 pt-1">
-            Third-party libraries: React (MIT), Express (MIT), Tailwind CSS (MIT), ApexCharts (MIT), Lucide Icons (ISC).
+            Third-party libraries: React (MIT), Express (MIT), Tailwind CSS (MIT), Plotly.js (MIT), Lucide Icons (ISC).
           </p>
         </div>
       </section>

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -12,6 +13,7 @@ import {
   buildExposedEntities,
   invalidateIntegrationsCache,
   normalizeTrueNasBaseUrl,
+  toTrueNasWebSocketUrl,
 } from '../src/server/telemetry.ts';
 import type {TelemetrySnapshot} from '../src/types.ts';
 
@@ -124,14 +126,37 @@ function makeBaseSnapshot(overrides: Partial<TelemetrySnapshot> = {}): Telemetry
   };
 }
 
-test('normalizeTrueNasBaseUrl strips /api/v2.0 and /ui paths cleanly', () => {
+test('normalizeTrueNasBaseUrl and toTrueNasWebSocketUrl strip /api/current, /websocket, /api/v2.0, and /ui paths cleanly', () => {
   assert.equal(normalizeTrueNasBaseUrl('http://192.168.1.50/'), 'http://192.168.1.50');
   assert.equal(normalizeTrueNasBaseUrl('https://192.168.1.50/api/v2.0/'), 'https://192.168.1.50');
   assert.equal(normalizeTrueNasBaseUrl('http://192.168.1.50/api/v2.0/system/info'), 'http://192.168.1.50');
   assert.equal(normalizeTrueNasBaseUrl('http://192.168.1.50/ui/dashboard'), 'http://192.168.1.50');
+  assert.equal(normalizeTrueNasBaseUrl('wss://192.168.1.50/api/current'), 'https://192.168.1.50');
+  assert.equal(normalizeTrueNasBaseUrl('ws://192.168.1.50:8080/websocket'), 'http://192.168.1.50:8080');
+  assert.equal(toTrueNasWebSocketUrl('http://192.168.1.50/api/v2.0'), 'ws://192.168.1.50/api/current');
+  assert.equal(toTrueNasWebSocketUrl('https://nas.local:444/ui'), 'wss://nas.local:444/api/current');
 });
 
-test('TrueNAS SCALE & HexOS REST API v2.0 integration, secret masking, SSRF guard, and native entities', async () => {
+function sendWsTextFrame(socket: import('node:stream').Duplex, payload: unknown): void {
+  const data = Buffer.from(JSON.stringify(payload), 'utf8');
+  let header: Buffer;
+  if (data.length < 126) {
+    header = Buffer.from([0x81, data.length]);
+  } else if (data.length < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = 0x81;
+    header[1] = 126;
+    header.writeUInt16BE(data.length, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = 0x81;
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(data.length), 2);
+  }
+  socket.write(Buffer.concat([header, data]));
+}
+
+test('TrueNAS SCALE & HexOS WebSocket JSON-RPC 2.0 (/api/current) integration, REST fallback, secret masking, and SSRF guard', async () => {
   const prevNoAutostart = process.env.AOOSTAR_NO_AUTOSTART;
   const prevApiToken = process.env.AOOSTAR_API_TOKEN;
   const prevAllowlist = process.env.AOOSTAR_SSRF_ALLOWLIST;
@@ -150,8 +175,70 @@ test('TrueNAS SCALE & HexOS REST API v2.0 integration, secret masking, SSRF guar
   const server = http.createServer(ctx.app);
 
   let mode: 'truenas' | 'hexos' = 'truenas';
+  let wsUpgradeEnabled = true;
+  let wsRpcCount = 0;
+  let restHits = 0;
+
+  const getSysInfo = () =>
+    mode === 'hexos'
+      ? {
+          hostname: 'hex-box',
+          version: 'HexOS 1.0 (TrueNAS-SCALE-24.04.2)',
+          system_product: 'HexOS NAS',
+        }
+      : {
+          hostname: 'truenas-tank',
+          version: 'TrueNAS-SCALE-24.10.1',
+          system_product: 'Aoostar WTR MAX',
+        };
+
+  const getPools = () => [
+    {
+      id: 1,
+      name: 'tank',
+      status: 'ONLINE',
+      size: 16 * 1024 ** 4,
+      allocated: 6 * 1024 ** 4,
+      free: 10 * 1024 ** 4,
+      scan:
+        mode === 'truenas'
+          ? {function: 'SCRUB', state: 'SCANNING', percentage: 44.6}
+          : {function: 'SCRUB', state: 'FINISHED', percentage: 100},
+    },
+    {
+      id: 2,
+      name: 'fast-nvme',
+      status: mode === 'hexos' ? 'DEGRADED' : 'ONLINE',
+      size: 2 * 1024 ** 4,
+      allocated: 1 * 1024 ** 4,
+      free: 1 * 1024 ** 4,
+    },
+  ];
+
+  const getDisks = () => [
+    {name: 'sda', pool: 'tank', model: 'Seagate Exos X18', size: 8 * 1024 ** 4, type: 'HDD'},
+    {name: 'nvme0n1', pool: 'fast-nvme', model: 'WD Black SN850X', size: 2 * 1024 ** 4, type: 'SSD'},
+  ];
+
+  const getAlerts = () => [
+    {id: 'a1', dismissed: false, level: 'WARNING'},
+    {id: 'a2', dismissed: true, level: 'INFO'},
+  ];
+
+  const getApps = () => [
+    {id: 'plex', name: 'plex', state: 'RUNNING', human_version: '1.41.0', upgrade_available: false},
+    {id: 'immich', name: 'immich', state: 'STOPPED', human_version: '1.118.0', upgrade_available: true},
+  ];
+
+  const getChartReleases = () => [
+    {id: 'plex-chart', name: 'plex', status: 'ACTIVE', human_version: '1.40.0', update_available: false},
+  ];
+
+  const getVms = () => [{id: 1, name: 'home-assistant-vm', vcpus: 2, memory: 4096, status: {state: 'RUNNING'}}];
+  const getServices = () => [{service: 'ups', state: 'RUNNING'}];
 
   const mockNasServer = http.createServer((req, res) => {
+    restHits++;
     const auth = req.headers.authorization;
     if (auth !== 'Bearer valid-nas-key') {
       res.writeHead(401, {'Content-Type': 'application/json'});
@@ -276,12 +363,132 @@ test('TrueNAS SCALE & HexOS REST API v2.0 integration, secret masking, SSRF guar
 
     if (urlPath === '/api/v2.0/service') {
       res.writeHead(200, {'Content-Type': 'application/json'});
-      res.end(JSON.stringify([{service: 'ups', state: 'RUNNING'}]));
+      res.end(JSON.stringify(getServices()));
       return;
     }
 
     res.writeHead(404, {'Content-Type': 'application/json'});
     res.end(JSON.stringify({message: 'Not found'}));
+  });
+
+  mockNasServer.on('upgrade', (req, socket) => {
+    const urlPath = (req.url || '').split('?')[0];
+    if (!wsUpgradeEnabled || urlPath !== '/api/current') {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    const wsKey = String(req.headers['sec-websocket-key'] || '');
+    const accept = crypto
+      .createHash('sha1')
+      .update(`${wsKey}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+    );
+
+    let authenticated = false;
+    let rxBuf = Buffer.alloc(0);
+
+    socket.on('data', (chunk: Buffer) => {
+      rxBuf = Buffer.concat([rxBuf, chunk]);
+      while (rxBuf.length >= 2) {
+        const opcode = rxBuf[0] & 0x0f;
+        const masked = Boolean(rxBuf[1] & 0x80);
+        let len = rxBuf[1] & 0x7f;
+        let offset = 2;
+        if (len === 126) {
+          if (rxBuf.length < offset + 2) return;
+          len = rxBuf.readUInt16BE(offset);
+          offset += 2;
+        } else if (len === 127) {
+          if (rxBuf.length < offset + 8) return;
+          len = Number(rxBuf.readBigUInt64BE(offset));
+          offset += 8;
+        }
+        const maskOffset = offset;
+        if (masked) offset += 4;
+        if (rxBuf.length < offset + len) return;
+
+        const payload = Buffer.from(rxBuf.subarray(offset, offset + len));
+        if (masked) {
+          const maskKey = rxBuf.subarray(maskOffset, maskOffset + 4);
+          for (let i = 0; i < payload.length; i++) {
+            payload[i] ^= maskKey[i % 4];
+          }
+        }
+        rxBuf = rxBuf.subarray(offset + len);
+
+        if (opcode === 0x8) {
+          socket.write(Buffer.from([0x88, 0x00]));
+          socket.end();
+          return;
+        }
+        if (opcode === 0x9) {
+          socket.write(Buffer.concat([Buffer.from([0x8a, payload.length]), payload]));
+          continue;
+        }
+        if (opcode !== 0x1) continue;
+
+        const msg = JSON.parse(payload.toString('utf8')) as {
+          id?: number;
+          method?: string;
+          params?: unknown[];
+        };
+        const id = msg.id ?? 1;
+        wsRpcCount++;
+
+        if (msg.method === 'auth.login_with_api_key') {
+          const ok = msg.params?.[0] === 'valid-nas-key';
+          authenticated = ok;
+          sendWsTextFrame(socket, {jsonrpc: '2.0', id, result: ok});
+          continue;
+        }
+        if (!authenticated) {
+          sendWsTextFrame(socket, {jsonrpc: '2.0', id, error: {code: 401, message: 'Unauthorized'}});
+          continue;
+        }
+
+        switch (msg.method) {
+          case 'system.info':
+            sendWsTextFrame(socket, {jsonrpc: '2.0', id, result: getSysInfo()});
+            break;
+          case 'pool.query':
+            sendWsTextFrame(socket, {jsonrpc: '2.0', id, result: getPools()});
+            break;
+          case 'disk.query':
+            sendWsTextFrame(socket, {jsonrpc: '2.0', id, result: getDisks()});
+            break;
+          case 'disk.temperatures':
+            sendWsTextFrame(socket, {jsonrpc: '2.0', id, result: {sda: 37, nvme0n1: 44}});
+            break;
+          case 'alert.list':
+            sendWsTextFrame(socket, {jsonrpc: '2.0', id, result: getAlerts()});
+            break;
+          case 'app.query':
+            if (mode === 'hexos') {
+              sendWsTextFrame(socket, {jsonrpc: '2.0', id, error: {code: -32601, message: 'Method not found'}});
+            } else {
+              sendWsTextFrame(socket, {jsonrpc: '2.0', id, result: getApps()});
+            }
+            break;
+          case 'chart.release.query':
+            sendWsTextFrame(socket, {jsonrpc: '2.0', id, result: getChartReleases()});
+            break;
+          case 'vm.query':
+            sendWsTextFrame(socket, {jsonrpc: '2.0', id, result: getVms()});
+            break;
+          case 'service.query':
+            sendWsTextFrame(socket, {jsonrpc: '2.0', id, result: getServices()});
+            break;
+          default:
+            sendWsTextFrame(socket, {jsonrpc: '2.0', id, error: {code: -32601, message: 'Method not found'}});
+        }
+      }
+    });
   });
 
   try {
@@ -433,8 +640,10 @@ test('TrueNAS SCALE & HexOS REST API v2.0 integration, secret masking, SSRF guar
     assert.equal(hexMap.get('zfs.pool.fast_nvme.health')?.rawValue, 'DEGRADED');
     assert.equal(hexMap.get('zfs.pool.fast_nvme.health')?.originLabel, 'HexOS / ZFS');
     assert.equal(hexMap.get('nas.apps_running')?.rawValue, 1);
+    assert.ok(wsRpcCount >= 18, `Expected WebSocket JSON-RPC calls to handle primary polling, got ${wsRpcCount}`);
+    assert.equal(restHits, 0, 'Deprecated REST /api/v2.0 endpoints must NOT be called when /api/current WebSocket works');
 
-    // 6. Invalid TrueNAS API key surfaces clear HTTP 401 error
+    // 6. Invalid TrueNAS API key surfaces clear rejection via WebSocket without falling back to REST
     const badKeySave = await httpRequest({
       port,
       method: 'POST',
@@ -462,7 +671,26 @@ test('TrueNAS SCALE & HexOS REST API v2.0 integration, secret masking, SSRF guar
     assert.equal(badKeyTelem.status, 200);
     const badKeyBody = JSON.parse(badKeyTelem.body) as {truenasConnected: boolean; truenasError: string | null};
     assert.equal(badKeyBody.truenasConnected, false);
-    assert.match(String(badKeyBody.truenasError), /401/);
+    assert.match(String(badKeyBody.truenasError), /rejected the API Key/i);
+    assert.equal(restHits, 0, 'Must NOT fall back to REST when WebSocket API Key authentication fails');
+
+    // 7. When /api/current WebSocket upgrade fails (older TrueNAS builds), automatic REST fallback succeeds
+    wsUpgradeEnabled = false;
+    const fallbackRes = await httpRequest({
+      port,
+      method: 'POST',
+      path: '/api/integrations/test-truenas',
+      headers,
+      body: JSON.stringify({
+        truenasUrl: `http://127.0.0.1:${nasPort}`,
+        truenasApiKey: 'valid-nas-key',
+      }),
+    });
+    assert.equal(fallbackRes.status, 200);
+    const fallbackBody = JSON.parse(fallbackRes.body) as {ok: boolean; platform: string};
+    assert.equal(fallbackBody.ok, true);
+    assert.equal(fallbackBody.platform, 'hexos');
+    assert.ok(restHits > 0, 'REST fallback should execute when /api/current WebSocket upgrade returns 404');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await new Promise<void>((resolve) => mockNasServer.close(() => resolve()));

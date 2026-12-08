@@ -1008,44 +1008,78 @@ export function getDirectorySizeBytes(dirPath: string): number {
 // Zod Request Validation Schemas
 // ==========================================
 
-const WidgetSchema = z.object({
-  id: z.string().min(1).max(120),
-  type: z.enum([
-    'entity_number',
-    'entity_list',
-    'clock',
-    'cpu_load',
-    'memory_bar',
-    'array_status',
-    'docker_list',
-    'vm_list',
-    'alerts_status',
-    'active_tasks',
-    'active_users',
-    'disk_thermals',
-    'ha_entity',
-    'apex_area',
-    'apex_radial',
-    'apex_bar',
-    'apex_hbar',
-    'apex_custom',
-    'custom_html',
-    'image_layer',
-    'custom_text',
-    'divider',
-  ]),
-  x: z.number().finite(),
-  y: z.number().finite(),
-  w: z.number().finite().positive(),
-  h: z.number().finite().positive(),
-  title: z.string().max(120),
-  accentColor: z.string().max(32),
-  textColor: z.string().max(32),
-  bgColor: z.string().max(32),
-  bgOpacity: z.number().min(0).max(1),
-  borderOpacity: z.number().min(0).max(1),
-  fontScale: z.number().min(0.4).max(4),
-}).passthrough();
+export function normalizeWidgetRecord(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const copy = {...(raw as Record<string, unknown>)};
+  if (typeof copy.type === 'string' && !copy.type.startsWith('chart_')) {
+    const legacyMatch = copy.type.match(/^[a-z0-9-]+_(area|radial|bar|hbar|custom)$/);
+    if (legacyMatch) {
+      copy.type = `chart_${legacyMatch[1]}`;
+    }
+  }
+  if (copy.plotlyCode === undefined) {
+    const legacyCodeKey = Object.keys(copy).find(
+      (k) => k.endsWith('Code') && k !== 'htmlCode' && k !== 'plotlyCode' && typeof copy[k] === 'string'
+    );
+    if (legacyCodeKey) {
+      copy.plotlyCode = copy[legacyCodeKey];
+      delete copy[legacyCodeKey];
+    }
+  }
+  return copy;
+}
+
+export function normalizeScreenWidgets<T extends {widgets?: unknown[]}>(screen: T): T {
+  if (!screen || typeof screen !== 'object' || !Array.isArray(screen.widgets)) return screen;
+  return {
+    ...screen,
+    widgets: screen.widgets.map((w) => normalizeWidgetRecord(w)),
+  };
+}
+
+const WidgetSchema = z.preprocess(
+  normalizeWidgetRecord,
+  z
+    .object({
+      id: z.string().min(1).max(120),
+      type: z.enum([
+        'entity_number',
+        'entity_list',
+        'clock',
+        'cpu_load',
+        'memory_bar',
+        'array_status',
+        'docker_list',
+        'vm_list',
+        'alerts_status',
+        'active_tasks',
+        'active_users',
+        'disk_thermals',
+        'ha_entity',
+        'chart_area',
+        'chart_radial',
+        'chart_bar',
+        'chart_hbar',
+        'chart_custom',
+        'custom_html',
+        'image_layer',
+        'custom_text',
+        'divider',
+      ]),
+      x: z.number().finite(),
+      y: z.number().finite(),
+      w: z.number().finite().positive(),
+      h: z.number().finite().positive(),
+      title: z.string().max(120),
+      accentColor: z.string().max(32),
+      textColor: z.string().max(32),
+      bgColor: z.string().max(32),
+      bgOpacity: z.number().min(0).max(1),
+      borderOpacity: z.number().min(0).max(1),
+      fontScale: z.number().min(0.4).max(4),
+    })
+    .passthrough()
+);
 
 const LcdScreenSchema = z.object({
   id: z.string().min(1).max(120),

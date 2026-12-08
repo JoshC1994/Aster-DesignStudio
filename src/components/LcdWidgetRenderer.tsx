@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useState} from 'react';
-import type {ApexOptions} from 'apexcharts';
+import type {Data, Layout} from 'plotly.js';
 import type {
   ExposedEntity,
   FontFamilyOption,
@@ -11,7 +11,7 @@ import type {
 import {formatBytes, formatUptime, hexToRgba} from '../utils/format.ts';
 import {resolveAppIconDataUri} from '../utils/appIcons.ts';
 import {collectSystemAlerts} from '../utils/systemAlerts.ts';
-import {ApexChartBox} from './ApexChartBox.tsx';
+import {PlotlyChartBox} from './PlotlyChartBox.tsx';
 
 interface LcdWidgetRendererProps {
   widget: ScreenWidget;
@@ -116,12 +116,13 @@ export function LcdWidgetRenderer({
   }, [exposedEntities, widget.entityIds, widget.entityId]);
 
   const areaConfig = useMemo<{
-    chartType: 'area' | 'line';
-    options: ApexOptions;
-    series: ApexOptions['series'];
+    data: Data[];
+    layout: Partial<Layout>;
   }>(() => {
     const hist = telemetry?.history;
-    const chartType: 'area' | 'line' = widget.chartVariant === 'line' ? 'line' : 'area';
+    const isArea = widget.chartVariant !== 'line';
+    const lineShape = widget.chartSmooth !== false ? 'spline' : 'linear';
+    const chartFontSize = Math.round(11 * Math.max(0.75, Math.min(1.3, uiScale)));
     const numericEntities = boundEntities.filter((e) => e.history.length > 0 || e.numericValue !== null);
 
     if (numericEntities.length > 0) {
@@ -132,113 +133,116 @@ export function LcdWidgetRenderer({
 
       const allPct = numericEntities.every((e) => e.unit === '%');
       const primaryUnit = numericEntities.length === 1 ? numericEntities[0].unit : '';
-      const series = numericEntities.map((ent) => ({
-        name: ent.tag,
-        data: ent.history.length > 0 ? ent.history : [ent.numericValue ?? 0, ent.numericValue ?? 0],
-      }));
+      const traces: Data[] = numericEntities.map((ent, idx) => {
+        const yVals = ent.history.length > 0 ? ent.history : [ent.numericValue ?? 0, ent.numericValue ?? 0];
+        const color = palette[idx % palette.length];
+        return {
+          type: 'scatter',
+          mode: 'lines',
+          name: ent.tag,
+          y: yVals,
+          fill: isArea ? 'tozeroy' : 'none',
+          fillcolor: hexToRgba(color, 0.22),
+          line: {color, width: 2.5, shape: lineShape},
+        };
+      });
 
-      const maxLen = Math.max(...series.map((s) => s.data.length), 1);
-
-      const chartFontSize = `${Math.round(11.5 * Math.max(0.75, Math.min(1.35, uiScale)))}px`;
-
-      return {
-        chartType,
-        options: {
-          chart: {fontFamily: resolvedFontFamily},
-          colors: palette,
-          stroke: {curve: widget.chartSmooth !== false ? 'smooth' : 'straight', width: 2.5},
-          fill:
-            chartType === 'area'
-              ? {type: 'gradient', gradient: {opacityFrom: 0.38, opacityTo: 0.04}}
-              : {type: 'solid', opacity: 1},
-          dataLabels: {enabled: false},
-          grid: {
-            borderColor: 'rgba(148,163,184,0.14)',
-            strokeDashArray: 3,
-            padding: {left: 4, right: 6, top: -4, bottom: -4},
-          },
-          xaxis: {
-            categories: hist?.timestamps.slice(-maxLen) ?? [],
-            labels: {show: false},
-            axisBorder: {show: false},
-            axisTicks: {show: false},
-          },
-          yaxis: {
-            min: allPct ? 0 : undefined,
-            max: allPct ? 100 : undefined,
-            labels: {
-              style: {colors: '#94A3B8', fontSize: chartFontSize},
-              formatter: (val) => `${Math.round(val)}${primaryUnit}`,
-            },
-          },
-          legend: {
-            show: series.length > 1,
-            position: 'top',
-            horizontalAlign: 'right',
-            fontSize: chartFontSize,
-            labels: {colors: widget.textColor || '#CBD5E1'},
-            markers: {size: 6},
-          },
-          tooltip: {enabled: false},
+      const showLegend = traces.length > 1;
+      const layout: Partial<Layout> = {
+        font: {family: resolvedFontFamily, size: chartFontSize, color: '#94A3B8'},
+        margin: {l: 34, r: 8, t: showLegend ? 20 : 6, b: 8},
+        xaxis: {
+          showgrid: false,
+          zeroline: false,
+          showticklabels: false,
         },
-        series,
+        yaxis: {
+          range: allPct ? [0, 100] : undefined,
+          gridcolor: 'rgba(148,163,184,0.14)',
+          zeroline: false,
+          tickfont: {size: chartFontSize, color: '#94A3B8'},
+          ticksuffix: primaryUnit || undefined,
+        },
+        showlegend: showLegend,
+        legend: {
+          orientation: 'h',
+          x: 1,
+          xanchor: 'right',
+          y: 1.15,
+          bgcolor: 'rgba(0,0,0,0)',
+          font: {size: chartFontSize, color: widget.textColor || '#CBD5E1'},
+        },
       };
+
+      return {data: traces, layout};
     }
 
     const binding = widget.binding ?? 'cpu_percent';
     const isNet = binding === 'net_rx_tx';
     const isRam = binding === 'ram_percent';
-    const chartFontSize = `${Math.round(11.5 * Math.max(0.75, Math.min(1.35, uiScale)))}px`;
-    const series = isNet
+    const traces: Data[] = isNet
       ? [
-          {name: 'RX Mbps', data: hist?.netRxSeries ?? []},
-          {name: 'TX Mbps', data: hist?.netTxSeries ?? []},
+          {
+            type: 'scatter',
+            mode: 'lines',
+            name: 'RX Mbps',
+            y: hist?.netRxSeries ?? [],
+            fill: isArea ? 'tozeroy' : 'none',
+            fillcolor: hexToRgba(widget.accentColor, 0.24),
+            line: {color: widget.accentColor, width: 2.5, shape: lineShape},
+          },
+          {
+            type: 'scatter',
+            mode: 'lines',
+            name: 'TX Mbps',
+            y: hist?.netTxSeries ?? [],
+            fill: isArea ? 'tozeroy' : 'none',
+            fillcolor: hexToRgba('#38BDF8', 0.2),
+            line: {color: '#38BDF8', width: 2.5, shape: lineShape},
+          },
         ]
       : [
           {
+            type: 'scatter',
+            mode: 'lines',
             name: isRam ? 'Memory %' : 'CPU %',
-            data: isRam ? hist?.ramSeries ?? [] : hist?.cpuSeries ?? [],
+            y: isRam ? hist?.ramSeries ?? [] : hist?.cpuSeries ?? [],
+            fill: isArea ? 'tozeroy' : 'none',
+            fillcolor: hexToRgba(widget.accentColor, 0.24),
+            line: {color: widget.accentColor, width: 2.5, shape: lineShape},
           },
         ];
 
-    const options: ApexOptions = {
-      chart: {fontFamily: resolvedFontFamily},
-      colors: isNet ? [widget.accentColor, '#38BDF8'] : [widget.accentColor],
-      stroke: {curve: widget.chartSmooth !== false ? 'smooth' : 'straight', width: 2.5},
-      fill:
-        chartType === 'area'
-          ? {type: 'gradient', gradient: {opacityFrom: 0.42, opacityTo: 0.04}}
-          : {type: 'solid', opacity: 1},
-      dataLabels: {enabled: false},
-      grid: {borderColor: 'rgba(148,163,184,0.14)', strokeDashArray: 3, padding: {left: 4, right: 6, top: -4, bottom: -4}},
+    const layout: Partial<Layout> = {
+      font: {family: resolvedFontFamily, size: chartFontSize, color: '#94A3B8'},
+      margin: {l: 34, r: 8, t: isNet ? 20 : 6, b: 8},
       xaxis: {
-        categories: hist?.timestamps ?? [],
-        labels: {show: false},
-        axisBorder: {show: false},
-        axisTicks: {show: false},
+        showgrid: false,
+        zeroline: false,
+        showticklabels: false,
       },
       yaxis: {
-        min: 0,
-        max: isNet ? undefined : 100,
-        labels: {
-          style: {colors: '#94A3B8', fontSize: chartFontSize},
-          formatter: (val) => (isNet ? `${Math.round(val)}` : `${Math.round(val)}%`),
-        },
+        range: isNet ? undefined : [0, 100],
+        rangemode: isNet ? 'tozero' : undefined,
+        gridcolor: 'rgba(148,163,184,0.14)',
+        zeroline: false,
+        tickfont: {size: chartFontSize, color: '#94A3B8'},
+        ticksuffix: isNet ? undefined : '%',
       },
+      showlegend: isNet,
       legend: {
-        show: isNet,
-        position: 'top',
-        horizontalAlign: 'right',
-        fontSize: chartFontSize,
-        labels: {colors: widget.textColor || '#CBD5E1'},
-        markers: {size: 6},
+        orientation: 'h',
+        x: 1,
+        xanchor: 'right',
+        y: 1.15,
+        bgcolor: 'rgba(0,0,0,0)',
+        font: {size: chartFontSize, color: widget.textColor || '#CBD5E1'},
       },
-      tooltip: {enabled: false},
     };
-    return {chartType, options, series};
+    return {data: traces, layout};
   }, [boundEntities, telemetry, widget.binding, widget.accentColor, widget.textColor, widget.chartSmooth, widget.chartVariant, resolvedFontFamily, uiScale]);
 
-  const radialConfig = useMemo<{options: ApexOptions; series: number[]}>(() => {
+  const radialConfig = useMemo<{data: Data[]; layout: Partial<Layout>}>(() => {
     let value = 0;
     let label = 'Value';
     if (boundEntity && boundEntity.numericValue !== null) {
@@ -260,115 +264,144 @@ export function LcdWidgetRenderer({
         label = 'ARRAY';
       }
     }
+    const clamped = Math.min(100, Math.max(0, value));
     const r = Math.max(20, Math.min(bodyW, bodyH) * 0.43);
-    const valPx = Math.round(Math.max(22, Math.min(34, r * 0.52)) * Math.min(1.25, scale));
-    const lblPx = Math.round(Math.max(11.5, Math.min(15, r * 0.22)) * Math.min(1.25, scale));
-    const options: ApexOptions = {
-      chart: {fontFamily: resolvedFontFamily},
-      colors: [widget.accentColor],
-      plotOptions: {
-        radialBar: {
-          hollow: {size: '56%'},
-          track: {background: 'rgba(148,163,184,0.18)'},
-          dataLabels: {
-            name: {show: true, fontSize: `${lblPx}px`, color: '#94A3B8', offsetY: 18},
-            value: {
-              show: true,
-              fontSize: `${valPx}px`,
-              fontWeight: 700,
-              color: widget.textColor,
-              offsetY: -10,
-              formatter: (v) => `${Math.round(v)}${boundEntity?.unit || '%'}`,
-            },
-          },
+    const valPx = Math.round(Math.max(20, Math.min(32, r * 0.48)) * Math.min(1.25, scale));
+    const lblPx = Math.round(Math.max(10.5, Math.min(14, r * 0.21)) * Math.min(1.25, scale));
+    const unitSuffix = boundEntity?.unit || '%';
+
+    const data: Data[] = [
+      {
+        type: 'pie',
+        values: [clamped, Math.max(0, 100 - clamped)],
+        labels: [label, 'Remaining'],
+        hole: 0.66,
+        direction: 'clockwise',
+        sort: false,
+        textinfo: 'none',
+        hoverinfo: 'none',
+        marker: {
+          colors: [widget.accentColor, 'rgba(148,163,184,0.18)'],
         },
       },
-      labels: [label],
+    ];
+    const layout: Partial<Layout> = {
+      margin: {l: 4, r: 4, t: 4, b: 4},
+      showlegend: false,
+      annotations: [
+        {
+          text: `<b>${Math.round(value)}${unitSuffix}</b>`,
+          x: 0.5,
+          y: 0.56,
+          showarrow: false,
+          font: {size: valPx, color: widget.textColor || '#F8FAFC', family: resolvedFontFamily},
+        },
+        {
+          text: label,
+          x: 0.5,
+          y: 0.34,
+          showarrow: false,
+          font: {size: lblPx, color: '#94A3B8', family: resolvedFontFamily},
+        },
+      ],
     };
-    return {options, series: [Math.min(100, Math.max(0, value))]};
+    return {data, layout};
   }, [boundEntity, telemetry, widget.binding, widget.accentColor, widget.textColor, resolvedFontFamily, bodyW, bodyH, scale]);
 
-  const barConfig = useMemo<{options: ApexOptions; series: ApexOptions['series']}>(() => {
-    const isHorizontal = widget.type === 'apex_hbar';
-    const valPx = `${Math.round(12 * Math.min(1.25, scale))}px`;
-    const lblPx = `${Math.round(11.5 * Math.min(1.2, scale))}px`;
+  const barConfig = useMemo<{data: Data[]; layout: Partial<Layout>}>(() => {
+    const isHorizontal = widget.type === 'chart_hbar';
+    const valPx = Math.round(11.5 * Math.min(1.25, scale));
+    const lblPx = Math.round(11 * Math.min(1.2, scale));
+
+    let categories: string[];
+    let values: number[];
+    let unitSuffix = '';
+    let yRange: [number, number] | undefined;
 
     if (boundEntities.length > 0) {
-      const categories = boundEntities.map((e) => e.tag.slice(0, 14));
-      const data = boundEntities.map((e) => Number((e.numericValue ?? 0).toFixed(1)));
-      const commonUnit = boundEntities.every((e) => e.unit === boundEntities[0].unit) ? boundEntities[0].unit : '';
-      const allPct = boundEntities.every((e) => e.unit === '%');
-
-      const options: ApexOptions = {
-        chart: {fontFamily: resolvedFontFamily},
-        colors: [widget.accentColor],
-        plotOptions: {
-          bar: isHorizontal
-            ? {horizontal: true, borderRadius: 3, barHeight: '62%'}
-            : {horizontal: false, borderRadius: 3, columnWidth: '58%'},
-        },
-        dataLabels: {
-          enabled: true,
-          style: {fontSize: valPx, colors: [widget.textColor || '#F8FAFC']},
-          formatter: (v) => `${v}${commonUnit}`,
-        },
-        grid: {borderColor: 'rgba(148,163,184,0.12)', padding: {top: -6, bottom: -4, left: 6, right: 8}},
-        xaxis: {
-          categories,
-          labels: {style: {colors: '#94A3B8', fontSize: lblPx}},
-          axisBorder: {show: false},
-          axisTicks: {show: false},
-        },
-        yaxis: isHorizontal
-          ? {
-              min: 0,
-              max: allPct ? 100 : undefined,
-              labels: {style: {colors: widget.textColor || '#CBD5E1', fontSize: valPx}},
-            }
-          : {min: 0, max: allPct ? 100 : undefined, labels: {show: false}},
-        tooltip: {enabled: false},
-      };
-      return {options, series: [{name: widget.title || 'Value', data}]};
+      categories = boundEntities.map((e) => e.tag.slice(0, 14));
+      values = boundEntities.map((e) => Number((e.numericValue ?? 0).toFixed(1)));
+      unitSuffix = boundEntities.every((e) => e.unit === boundEntities[0].unit) ? boundEntities[0].unit : '';
+      if (boundEntities.every((e) => e.unit === '%')) {
+        yRange = [0, 100];
+      }
+    } else {
+      const disks = (telemetry?.disks ?? []).slice(0, 6);
+      categories = disks.map((d) => d.name.replace('Cache NVMe 1', 'NVMe0').replace('ZFS Pool NVMe', 'NVMe1'));
+      values = disks.map((d) => d.tempC);
+      unitSuffix = '°';
+      yRange = [0, 65];
     }
 
-    const disks = (telemetry?.disks ?? []).slice(0, 6);
-    const categories = disks.map((d) => d.name.replace('Cache NVMe 1', 'NVMe0').replace('ZFS Pool NVMe', 'NVMe1'));
-    const data = disks.map((d) => d.tempC);
-    const options: ApexOptions = {
-      chart: {fontFamily: resolvedFontFamily},
-      colors: [widget.accentColor],
-      plotOptions: {
-        bar: isHorizontal
-          ? {horizontal: true, borderRadius: 3, barHeight: '62%'}
-          : {horizontal: false, borderRadius: 3, columnWidth: '58%'},
-      },
-      dataLabels: {
-        enabled: true,
-        style: {fontSize: valPx, colors: [widget.textColor || '#F8FAFC']},
-        formatter: (v) => `${v}°`,
-      },
-      grid: {borderColor: 'rgba(148,163,184,0.12)', padding: {top: -6, bottom: -4, left: 4, right: 6}},
-      xaxis: {
-        categories,
-        labels: {style: {colors: '#94A3B8', fontSize: lblPx}},
-        axisBorder: {show: false},
-        axisTicks: {show: false},
-      },
-      yaxis: isHorizontal
-        ? {min: 0, max: 65, labels: {style: {colors: widget.textColor || '#CBD5E1', fontSize: valPx}}}
-        : {min: 0, max: 65, labels: {show: false}},
-      tooltip: {enabled: false},
-    };
-    return {options, series: [{name: 'Temp C', data}]};
-  }, [boundEntities, telemetry, widget.type, widget.title, widget.accentColor, widget.textColor, resolvedFontFamily, scale]);
+    const labelsText = values.map((v) => `${v}${unitSuffix}`);
+    const data: Data[] = isHorizontal
+      ? [
+          {
+            type: 'bar',
+            orientation: 'h',
+            x: values,
+            y: categories,
+            text: labelsText,
+            textposition: 'outside',
+            cliponaxis: false,
+            textfont: {size: valPx, color: widget.textColor || '#F8FAFC', family: resolvedFontFamily},
+            marker: {color: widget.accentColor},
+          },
+        ]
+      : [
+          {
+            type: 'bar',
+            orientation: 'v',
+            x: categories,
+            y: values,
+            text: labelsText,
+            textposition: 'outside',
+            cliponaxis: false,
+            textfont: {size: valPx, color: widget.textColor || '#F8FAFC', family: resolvedFontFamily},
+            marker: {color: widget.accentColor},
+          },
+        ];
 
-  const customApexParsed = useMemo<{
+    const layout: Partial<Layout> = isHorizontal
+      ? {
+          font: {family: resolvedFontFamily, size: lblPx, color: '#94A3B8'},
+          margin: {l: 64, r: 34, t: 8, b: 10},
+          xaxis: {
+            range: yRange,
+            showgrid: true,
+            gridcolor: 'rgba(148,163,184,0.12)',
+            showticklabels: false,
+            zeroline: false,
+          },
+          yaxis: {
+            autorange: 'reversed',
+            showgrid: false,
+            tickfont: {size: lblPx, color: widget.textColor || '#CBD5E1'},
+          },
+        }
+      : {
+          font: {family: resolvedFontFamily, size: lblPx, color: '#94A3B8'},
+          margin: {l: 10, r: 10, t: 20, b: 24},
+          xaxis: {
+            showgrid: false,
+            tickfont: {size: lblPx, color: '#94A3B8'},
+          },
+          yaxis: {
+            range: yRange,
+            gridcolor: 'rgba(148,163,184,0.12)',
+            showticklabels: false,
+            zeroline: false,
+          },
+        };
+    return {data, layout};
+  }, [boundEntities, telemetry, widget.type, widget.accentColor, widget.textColor, resolvedFontFamily, scale]);
+
+  const customPlotlyParsed = useMemo<{
     error: string | null;
-    type: 'area' | 'line' | 'bar' | 'radialBar' | 'donut';
-    options: ApexOptions;
-    series: ApexOptions['series'];
+    data: Data[];
+    layout: Partial<Layout>;
   }>(() => {
-    const raw = widget.apexCode || '{}';
+    const raw = widget.plotlyCode || '{}';
     try {
       let hydrated = raw.replace(/"\{\{history:([^}]+)\}\}"/g, (_m, id: string) => {
         const ent = exposedEntities.find((e) => e.id === id.trim());
@@ -378,21 +411,21 @@ export function LcdWidgetRenderer({
         const ent = exposedEntities.find((e) => e.id === id.trim());
         return JSON.stringify(ent?.numericValue ?? ent?.rawValue ?? 0);
       });
-      const parsed = JSON.parse(hydrated) as ApexOptions & {
-        chart?: {type?: 'area' | 'line' | 'bar' | 'radialBar' | 'donut'};
+      const parsed = JSON.parse(hydrated) as {
+        data?: Data[];
+        layout?: Partial<Layout>;
       };
-      const chartType = parsed.chart?.type ?? 'area';
-      const series = parsed.series ?? [];
-      return {error: null, type: chartType, options: parsed, series};
+      const traces = Array.isArray(parsed.data) ? parsed.data : [];
+      const customLayout = parsed.layout && typeof parsed.layout === 'object' ? parsed.layout : {};
+      return {error: null, data: traces, layout: customLayout};
     } catch (err) {
       return {
-        error: err instanceof Error ? err.message : 'Invalid ApexCharts JSON',
-        type: 'area',
-        options: {},
-        series: [],
+        error: err instanceof Error ? err.message : 'Invalid Plotly JSON',
+        data: [],
+        layout: {},
       };
     }
-  }, [widget.apexCode, exposedEntities]);
+  }, [widget.plotlyCode, exposedEntities]);
 
   const customHtmlRendered = useMemo(() => {
     if (widget.type !== 'custom_html') return '';
@@ -1008,42 +1041,32 @@ export function LcdWidgetRenderer({
         );
       })()}
 
-      {widget.type === 'apex_area' && (
+      {widget.type === 'chart_area' && (
         <div className="flex-1 min-h-0 -mx-1">
-          <ApexChartBox
-            type={areaConfig.chartType}
-            options={areaConfig.options}
-            series={areaConfig.series}
-            height={chartHeight}
-          />
+          <PlotlyChartBox data={areaConfig.data} layout={areaConfig.layout} height={chartHeight} />
         </div>
       )}
 
-      {widget.type === 'apex_radial' && (
+      {widget.type === 'chart_radial' && (
         <div className="flex-1 min-h-0 flex items-center justify-center">
-          <ApexChartBox type="radialBar" options={radialConfig.options} series={radialConfig.series} height={chartHeight} />
+          <PlotlyChartBox data={radialConfig.data} layout={radialConfig.layout} height={chartHeight} />
         </div>
       )}
 
-      {(widget.type === 'apex_bar' || widget.type === 'apex_hbar') && (
+      {(widget.type === 'chart_bar' || widget.type === 'chart_hbar') && (
         <div className="flex-1 min-h-0 -mx-1">
-          <ApexChartBox type="bar" options={barConfig.options} series={barConfig.series} height={chartHeight} />
+          <PlotlyChartBox data={barConfig.data} layout={barConfig.layout} height={chartHeight} />
         </div>
       )}
 
-      {widget.type === 'apex_custom' && (
+      {widget.type === 'chart_custom' && (
         <div className="flex-1 min-h-0 -mx-1 flex items-center justify-center">
-          {customApexParsed.error ? (
+          {customPlotlyParsed.error ? (
             <div className="text-[10px] text-red-400 px-2 text-center">
-              JSON Error: {customApexParsed.error}
+              JSON Error: {customPlotlyParsed.error}
             </div>
           ) : (
-            <ApexChartBox
-              type={customApexParsed.type}
-              options={customApexParsed.options}
-              series={customApexParsed.series}
-              height={chartHeight}
-            />
+            <PlotlyChartBox data={customPlotlyParsed.data} layout={customPlotlyParsed.layout} height={chartHeight} />
           )}
         </div>
       )}

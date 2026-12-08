@@ -25,8 +25,8 @@ import {
 import {
   BLOCK_SIZE_PRESETS,
   createWidgetFromType,
-  DEFAULT_APEX_CODE,
   DEFAULT_HTML_CODE,
+  DEFAULT_PLOTLY_CODE,
   LCD_HEIGHT,
   LCD_THEMES,
   LCD_WIDTH,
@@ -70,34 +70,44 @@ const TEXT_SWATCHES = ['#F8FAFC', '#CBD5E1', '#94A3B8', '#F59E0B', '#38BDF8', '#
 const QUICK_DURATIONS = [10, 15, 30, 60];
 const CATALOG_CATEGORIES = ['Generic Blocks', 'Custom Code & Media', 'System Lists'] as const;
 
-const APEX_SNIPPETS = {
-  area: DEFAULT_APEX_CODE,
+const PLOTLY_SNIPPETS = {
+  area: DEFAULT_PLOTLY_CODE,
   radial: `{
-  "chart": { "type": "radialBar" },
-  "colors": ["#10B981"],
-  "series": ["{{server.ram_percent}}"],
-  "labels": ["RAM Used"],
-  "plotOptions": {
-    "radialBar": {
-      "hollow": { "size": "58%" },
-      "dataLabels": {
-        "name": { "color": "#94A3B8", "fontSize": "11px" },
-        "value": { "color": "#F8FAFC", "fontSize": "20px" }
-      }
+  "data": [
+    {
+      "type": "pie",
+      "values": ["{{server.ram_percent}}", 25],
+      "labels": ["RAM Used", "Free"],
+      "hole": 0.65,
+      "textinfo": "none",
+      "sort": false,
+      "direction": "clockwise",
+      "marker": { "colors": ["#10B981", "rgba(148,163,184,0.16)"] }
     }
+  ],
+  "layout": {
+    "margin": { "l": 8, "r": 8, "t": 8, "b": 8 },
+    "annotations": [
+      { "text": "{{server.ram_percent}}%", "x": 0.5, "y": 0.54, "showarrow": false, "font": { "size": 22, "color": "#F8FAFC" } },
+      { "text": "RAM Used", "x": 0.5, "y": 0.34, "showarrow": false, "font": { "size": 11, "color": "#94A3B8" } }
+    ]
   }
 }`,
   bar: `{
-  "chart": { "type": "bar" },
-  "colors": ["#38BDF8"],
-  "series": [
-    { "name": "Temp C", "data": [37, 36, 38, 44, 46] }
+  "data": [
+    {
+      "type": "bar",
+      "name": "Temp C",
+      "x": ["Parity", "D1", "D2", "NVMe0", "NVMe1"],
+      "y": [37, 36, 38, 44, 46],
+      "marker": { "color": "#38BDF8" }
+    }
   ],
-  "xaxis": {
-    "categories": ["Parity", "D1", "D2", "NVMe0", "NVMe1"],
-    "labels": { "style": { "colors": "#94A3B8" } }
-  },
-  "grid": { "borderColor": "rgba(148,163,184,0.12)" }
+  "layout": {
+    "margin": { "l": 24, "r": 10, "t": 12, "b": 26 },
+    "xaxis": { "tickfont": { "color": "#94A3B8", "size": 10 } },
+    "yaxis": { "gridcolor": "rgba(148,163,184,0.14)", "tickfont": { "color": "#94A3B8", "size": 10 } }
+  }
 }`,
 };
 
@@ -1326,7 +1336,7 @@ export function ScreenStudioView({
               )}
 
               {/* Single Entity Assignment for Number & Radial Gauge */}
-              {(selectedWidget.type === 'entity_number' || selectedWidget.type === 'apex_radial') && (
+              {(selectedWidget.type === 'entity_number' || selectedWidget.type === 'chart_radial') && (
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                     Assign Exposed Entity
@@ -1354,7 +1364,7 @@ export function ScreenStudioView({
               )}
 
               {/* Area vs Line Variant Toggle for Line / Area Graph */}
-              {selectedWidget.type === 'apex_area' && (
+              {selectedWidget.type === 'chart_area' && (
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                     Graph Style
@@ -1379,9 +1389,9 @@ export function ScreenStudioView({
 
               {/* Multi-Entity Picker for Number List, Line/Area Graph, Vertical & Horizontal Bars */}
               {(selectedWidget.type === 'entity_list' ||
-                selectedWidget.type === 'apex_area' ||
-                selectedWidget.type === 'apex_bar' ||
-                selectedWidget.type === 'apex_hbar') && (() => {
+                selectedWidget.type === 'chart_area' ||
+                selectedWidget.type === 'chart_bar' ||
+                selectedWidget.type === 'chart_hbar') && (() => {
                 const currentIds = selectedWidget.entityIds ?? (selectedWidget.entityId ? [selectedWidget.entityId] : []);
                 const candidatePool =
                   selectedWidget.type === 'entity_list' ? allEnabledEntities : numericEntities;
@@ -1760,19 +1770,19 @@ export function ScreenStudioView({
                 </div>
               )}
 
-              {/* Custom ApexCharts Code Editor */}
-              {selectedWidget.type === 'apex_custom' && (
+              {/* Custom Plotly Chart JSON Editor */}
+              {selectedWidget.type === 'chart_custom' && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <label className="text-[11px] font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1">
                       <Code2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                      ApexCharts JSON Config
+                      Plotly JSON Config
                     </label>
                     <div className="flex gap-1">
                       {(['area', 'radial', 'bar'] as const).map((snip) => (
                         <button
                           key={snip}
-                          onClick={() => updateWidget(selectedWidget.id, {apexCode: APEX_SNIPPETS[snip]})}
+                          onClick={() => updateWidget(selectedWidget.id, {plotlyCode: PLOTLY_SNIPPETS[snip]})}
                           className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#141A26] border border-slate-300 dark:border-[#263042] text-[10px] text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white"
                         >
                           {snip}
@@ -1782,8 +1792,8 @@ export function ScreenStudioView({
                   </div>
                   <textarea
                     rows={10}
-                    value={selectedWidget.apexCode ?? DEFAULT_APEX_CODE}
-                    onChange={(e) => updateWidget(selectedWidget.id, {apexCode: e.target.value})}
+                    value={selectedWidget.plotlyCode ?? DEFAULT_PLOTLY_CODE}
+                    onChange={(e) => updateWidget(selectedWidget.id, {plotlyCode: e.target.value})}
                     spellCheck={false}
                     className="w-full p-2.5 rounded bg-slate-50 dark:bg-[#090C11] border border-slate-300 dark:border-[#263042] text-[11px] font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-amber-500 leading-relaxed"
                   />

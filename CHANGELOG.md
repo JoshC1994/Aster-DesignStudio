@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased (2026-12-08)
+
+### TrueNAS SCALE / HexOS JSON-RPC 2.0 WebSocket API Migration
+- Migrated TrueNAS SCALE & HexOS telemetry polling (`src/server/telemetry.ts`) and connection testing (`/api/integrations/test-truenas` in `server.ts`) to use the **JSON-RPC 2.0 WebSocket API** at `ws(s)://<host>/api/current` as primary transport (`auth.login_with_api_key`, `system.info`, `pool.query`, `disk.query`, `disk.temperatures`, `alert.list`, `app.query` / `chart.release.query`, `vm.query`, `service.query`), eliminating deprecated REST `/api/v2.0` deprecation alerts per the TrueNAS SCALE 26 API documentation (`https://www.truenas.com/docs/scale/26/api/`).
+- Kept `/api/v2.0/*` strictly as an automatic transport-level fallback for older TrueNAS builds when `/api/current` WebSocket upgrade is unavailable (never falling back when API key authentication is rejected), while preserving SSRF URL/IP validation before dialing WebSockets.
+- Updated `normalizeTrueNasBaseUrl` and added `toTrueNasWebSocketUrl` to normalize `ws://`, `wss://`, `/api/current`, `/websocket`, `/api/v2.0`, and `/ui` input URLs cleanly.
+- Updated UI connection copy (`ConnectionsView.tsx`, `AddConnectionWizardModal.tsx`, `InfoView.tsx`), `README.md`, and integration tests (`tests/multi-os-integration.test.ts`) with an RFC 6455 mock WebSocket JSON-RPC 2.0 server verifying zero REST calls during WebSocket polling.
+
+### Charting Engine & Licensing Migration (Plotly.js MIT)
+- Removed the previous charting dependency and all references across code, presets, UI copy, server rendering, tests, and documentation following its licensing change (`https://apexcharts.com/license/`).
+- Switched live charting (`src/components/PlotlyChartBox.tsx`, `src/components/LcdWidgetRenderer.tsx`, `src/presets.ts`, `src/components/ScreenStudioView.tsx`, `src/components/ExposedEntitiesView.tsx`) to MIT-licensed **Plotly.js** (`plotly.js-basic-dist-min`, `https://plotly.com/javascript/`).
+- Renamed widget types to engine-agnostic `chart_area`, `chart_radial`, `chart_bar`, `chart_hbar`, and `chart_custom` (using `plotlyCode` Plotly `{data, layout}` JSON format) with automatic config normalization (`normalizeWidgetRecord` / `normalizeScreenWidgets`) so existing saved `studio-config.json` layouts upgrade seamlessly on load and save.
+
 ## 1.0.5
 
 ### Unraid Docker Permissions & Packaging

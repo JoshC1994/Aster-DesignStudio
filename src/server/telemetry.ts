@@ -3,7 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import {execFile, spawn} from 'node:child_process';
 import {promisify} from 'node:util';
-import {safeOutboundFetch} from './security.ts';
+import {assertSafeOutboundUrl, safeOutboundFetch} from './security.ts';
 import type {
   ActiveSessionInfo,
   CustomConnection,
@@ -2666,10 +2666,16 @@ export function normalizeTrueNasBaseUrl(rawUrl: string): string {
   if (!trimmed) return '';
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    if (parsed.protocol === 'ws:') {
+      parsed.protocol = 'http:';
+    } else if (parsed.protocol === 'wss:') {
+      parsed.protocol = 'https:';
+    } else if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return trimmed;
     }
     let cleanPath = parsed.pathname.replace(/\/+$/, '');
+    cleanPath = cleanPath.replace(/\/api\/current(?:\/.*)?$/i, '');
+    cleanPath = cleanPath.replace(/\/websocket(?:\/.*)?$/i, '');
     cleanPath = cleanPath.replace(/\/api\/v2\.0(?:\/.*)?$/i, '');
     cleanPath = cleanPath.replace(/\/ui(?:\/.*)?$/i, '');
     parsed.pathname = cleanPath || '/';
@@ -2677,8 +2683,17 @@ export function normalizeTrueNasBaseUrl(rawUrl: string): string {
     parsed.hash = '';
     return parsed.toString().replace(/\/+$/, '');
   } catch {
-    return trimmed.replace(/\/api\/v2\.0(?:\/.*)?$/i, '');
+    return trimmed
+      .replace(/^ws:\/\//i, 'http://')
+      .replace(/^wss:\/\//i, 'https://')
+      .replace(/\/(?:api\/current|websocket|api\/v2\.0|ui)(?:\/.*)?$/i, '');
   }
+}
+
+export function toTrueNasWebSocketUrl(rawUrl: string): string {
+  const httpBase = normalizeTrueNasBaseUrl(rawUrl);
+  if (!httpBase) return '';
+  return `${httpBase.replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://')}/api/current`;
 }
 
 export function formatTrueNasFetchError(err: unknown, rawUrl: string): string {
@@ -2689,7 +2704,7 @@ export function formatTrueNasFetchError(err: unknown, rawUrl: string): string {
   } catch {
     // ignore invalid URL
   }
-  if (err instanceof Error && (err.name === 'AbortError' || /abort/i.test(msg))) {
+  if (err instanceof Error && (err.name === 'AbortError' || /abort|timed out/i.test(msg))) {
     return 'TrueNAS / HexOS API request timed out after 6s. Check URL and LAN connectivity.';
   }
   if (/SELF_SIGNED|UNABLE_TO_VERIFY_LEAF_SIGNATURE|CERT_|certificate/i.test(msg)) {
@@ -2703,6 +2718,9 @@ export function formatTrueNasFetchError(err: unknown, rawUrl: string): string {
   }
   if (/SSRF|blocked|scheme|Invalid URL|embedded credentials|hostname is missing/i.test(msg)) {
     return msg;
+  }
+  if (/authentication|auth\.login|api key|401/i.test(msg)) {
+    return 'TrueNAS / HexOS rejected the API Key. Generate a valid key in TrueNAS Settings -> API Keys.';
   }
   return `Unable to reach TrueNAS / HexOS API${hostname ? ` (${hostname})` : ''}. Check URL and API Key.`;
 }
@@ -2737,6 +2755,482 @@ async function fetchTrueNasJson<T = unknown>(
   }
 }
 
+function buildTrueNasPollData(params: {
+  sysInfo: Record<string, unknown>;
+  rawPools: unknown[];
+  rawDisks: unknown[];
+  rawAlerts: unknown[];
+  rawVms: unknown[];
+  rawServices: unknown[];
+  resolvedAppsRaw: unknown[];
+  tempMap: Record<string, number>;
+  preferredPlatform: IntegrationSettings['nasPlatform'];
+}): TrueNasPollData {
+  const {sysInfo, rawPools, rawDisks, rawAlerts, rawVms, rawServices, resolvedAppsRaw, tempMap, preferredPlatform} =
+    params;
+
+  const versionStr = String(sysInfo.version ?? 'TrueNAS-SCALE');
+  const hostnameStr = String(sysInfo.hostname ?? 'truenas');
+  const osHint = readHostReleaseHint();
+  const detectedPlatform: 'truenas' | 'hexos' =
+    preferredPlatform === 'hexos' ||
+    /hexos/i.test(versionStr) ||
+    /hexos/i.test(String(sysInfo.system_product ?? '')) ||
+    osHint.flavor === 'hexos'
+      ? 'hexos'
+      : 'truenas';
+
+  const tasks: ServerTaskInfo[] = [];
+  const zfsPools: ZfsPoolInfo[] = rawPools
+    .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
+    .map((p) => {
+      const name = String(p.name ?? 'tank');
+      const statusUpper = String(p.status ?? 'ONLINE').toUpperCase();
+      const health: ZfsPoolInfo['health'] =
+        statusUpper === 'DEGRADED'
+          ? 'DEGRADED'
+          : statusUpper === 'FAULTED' || statusUpper === 'OFFLINE' || statusUpper === 'UNAVAIL'
+            ? 'FAULTED'
+            : 'ONLINE';
+      const props = (p.properties && typeof p.properties === 'object' ? p.properties : {}) as Record<
+        string,
+        {parsed?: unknown}
+      >;
+      const sizeBytes = Number(p.size ?? props.size?.parsed ?? 0) || 0;
+      const freeBytes = Number(p.free ?? props.free?.parsed ?? 0) || 0;
+      const allocatedRaw = p.allocated ?? props.allocated?.parsed;
+      const usedBytes =
+        allocatedRaw !== undefined && allocatedRaw !== null
+          ? Number(allocatedRaw) || 0
+          : Math.max(0, sizeBytes - freeBytes);
+
+      const scan = p.scan && typeof p.scan === 'object' ? (p.scan as Record<string, unknown>) : null;
+      if (scan && String(scan.state ?? '').toUpperCase() === 'SCANNING') {
+        const pct = Number(scan.percentage ?? 0) || 0;
+        tasks.push({
+          id: `zfs-scan-${name}`,
+          name: `ZFS ${String(scan.function ?? 'SCRUB')} (${name})`,
+          category: 'parity',
+          status: 'running',
+          progressPercent: Number(pct.toFixed(1)),
+          speedText: 'Scanning pool',
+          etaText: 'In progress',
+          schedule: 'ZFS Pool Maintenance',
+          lastRun: 'In progress',
+        });
+      }
+
+      return {
+        name,
+        health,
+        sizeBytes,
+        usedBytes: sizeBytes > 0 ? Math.min(sizeBytes, usedBytes) : usedBytes,
+        arcHitRatio: 0,
+        dedupRatio: 1.0,
+      };
+    });
+
+  const disks: DiskInfo[] = rawDisks
+    .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === 'object'))
+    .map((d, idx) => {
+      const devName = String(d.name ?? d.devname ?? `disk${idx}`);
+      const diskType = String(d.type ?? '').toUpperCase();
+      const poolName = typeof d.pool === 'string' && d.pool ? d.pool : '';
+      const tempFromMap = tempMap[devName] ?? tempMap[devName.replace(/^\/dev\//, '')];
+      const tempDirect = Number(d.temperature ?? 0);
+      const tempC =
+        Number.isFinite(tempFromMap) && tempFromMap > 0
+          ? tempFromMap
+          : Number.isFinite(tempDirect) && tempDirect > 0
+            ? tempDirect
+            : 0;
+      return {
+        id: devName.replace(/[^a-zA-Z0-9_-]/g, '_'),
+        name: poolName ? `${devName} (${poolName})` : devName,
+        device: devName.startsWith('/dev/') ? devName : `/dev/${devName}`,
+        role: poolName ? 'zfs' : diskType === 'SSD' ? 'cache' : 'data',
+        model: String(d.model ?? d.description ?? (diskType || 'ZFS Drive')).trim(),
+        sizeBytes: Number(d.size ?? 0) || 0,
+        usedBytes: 0,
+        tempC,
+        smartStatus: 'PASSED',
+        spinState: 'active',
+        readMBps: 0,
+        writeMBps: 0,
+        errors: 0,
+      };
+    });
+
+  const alertsCount = rawAlerts.filter((a) => {
+    if (!a || typeof a !== 'object') return false;
+    return !(a as Record<string, unknown>).dismissed;
+  }).length;
+
+  const containers: DockerContainerInfo[] = resolvedAppsRaw
+    .filter((a): a is Record<string, unknown> => Boolean(a && typeof a === 'object'))
+    .map((a) => {
+      const name = String(a.name ?? a.id ?? 'app');
+      const stateRaw = String(a.state ?? a.status ?? '').toUpperCase();
+      const isRunning = stateRaw === 'RUNNING' || stateRaw === 'ACTIVE' || stateRaw === 'DEPLOYING';
+      const metadata = (a.metadata && typeof a.metadata === 'object' ? a.metadata : {}) as Record<string, unknown>;
+      return {
+        id: `app-${String(a.id ?? name)}`,
+        name,
+        image: String(a.human_version ?? metadata.app_version ?? a.catalog ?? 'TrueNAS App'),
+        state: isRunning ? 'running' : 'exited',
+        statusText: stateRaw || 'unknown',
+        cpuPercent: 0,
+        memUsedMB: 0,
+        memLimitMB: 0,
+        ports: '-',
+        updateAvailable: Boolean(a.upgrade_available ?? a.update_available),
+      };
+    });
+
+  const vms: VmInfo[] = rawVms
+    .filter((v): v is Record<string, unknown> => Boolean(v && typeof v === 'object'))
+    .map((v) => {
+      const st = (v.status && typeof v.status === 'object' ? v.status : {}) as Record<string, unknown>;
+      const stateStr = String(st.state ?? 'STOPPED').toUpperCase();
+      return {
+        id: `vm-${String(v.id ?? v.name ?? 'vm')}`,
+        name: String(v.name ?? 'VM'),
+        state: stateStr === 'RUNNING' ? 'running' : 'shutoff',
+        vcpus: Number(v.vcpus ?? 1) || 1,
+        memoryMB: Number(v.memory ?? 0) || 0,
+        cpuPercent: 0,
+      };
+    });
+
+  const upsService = rawServices.find(
+    (s): s is Record<string, unknown> =>
+      Boolean(s && typeof s === 'object' && String((s as Record<string, unknown>).service ?? '').toLowerCase() === 'ups')
+  );
+  const upsConnected = Boolean(upsService && String(upsService.state ?? '').toUpperCase() === 'RUNNING');
+
+  return {
+    platform: detectedPlatform,
+    hostname: hostnameStr,
+    version: versionStr,
+    alertsCount,
+    zfsPools,
+    disks,
+    containers,
+    vms,
+    tasks,
+    upsConnected,
+    upsStatus: 'ONLINE',
+  };
+}
+
+class TrueNasRpcAuthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TrueNasRpcAuthError';
+  }
+}
+
+class TrueNasRpcTransportError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TrueNasRpcTransportError';
+  }
+}
+
+async function fetchTrueNasViaWebSocket(
+  base: string,
+  apiKey: string,
+  preferredPlatform: IntegrationSettings['nasPlatform']
+): Promise<TrueNasPollData> {
+  await assertSafeOutboundUrl(base);
+  const wsUrl = toTrueNasWebSocketUrl(base);
+  const WsCtor = globalThis.WebSocket;
+  if (typeof WsCtor !== 'function') {
+    throw new TrueNasRpcTransportError('Native WebSocket client is unavailable in this runtime.');
+  }
+
+  return await new Promise<TrueNasPollData>((resolve, reject) => {
+    let settled = false;
+    let opened = false;
+    let nextId = 1;
+    let totalBytes = 0;
+    const pending = new Map<
+      number,
+      {
+        resolve: (value: unknown) => void;
+        reject: (err: Error) => void;
+      }
+    >();
+
+    let ws: WebSocket;
+    try {
+      ws = new WsCtor(wsUrl);
+    } catch (err) {
+      reject(new TrueNasRpcTransportError(err instanceof Error ? err.message : 'Unable to open WebSocket'));
+      return;
+    }
+
+    const cleanup = () => {
+      clearTimeout(overallTimer);
+      try {
+        if (ws.readyState === WsCtor.OPEN || ws.readyState === WsCtor.CONNECTING) {
+          ws.close();
+        }
+      } catch {
+        // ignore close failure
+      }
+    };
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      for (const entry of pending.values()) {
+        entry.reject(err);
+      }
+      pending.clear();
+      cleanup();
+      reject(err);
+    };
+
+    const overallTimer = setTimeout(() => {
+      const err = new Error('TrueNAS / HexOS WebSocket API request timed out after 6s.');
+      err.name = 'AbortError';
+      fail(err);
+    }, TRUENAS_TIMEOUT_MS);
+
+    const callRpc = <T = unknown>(method: string, params: unknown[] = []): Promise<T> => {
+      return new Promise<T>((resCall, rejCall) => {
+        if (settled || ws.readyState !== WsCtor.OPEN) {
+          rejCall(new TrueNasRpcTransportError('TrueNAS WebSocket is not open.'));
+          return;
+        }
+        const id = nextId++;
+        pending.set(id, {
+          resolve: (val) => resCall(val as T),
+          reject: rejCall,
+        });
+        try {
+          ws.send(JSON.stringify({jsonrpc: '2.0', id, method, params}));
+        } catch (err) {
+          pending.delete(id);
+          rejCall(new TrueNasRpcTransportError(err instanceof Error ? err.message : 'WebSocket send failed'));
+        }
+      });
+    };
+
+    ws.addEventListener('message', (ev) => {
+      try {
+        const raw = typeof ev.data === 'string' ? ev.data : String(ev.data ?? '');
+        totalBytes += Buffer.byteLength(raw, 'utf8');
+        if (totalBytes > TRUENAS_MAX_BYTES) {
+          fail(new Error('TrueNAS WebSocket response exceeded size limit.'));
+          return;
+        }
+        const msg = JSON.parse(raw) as {
+          id?: number;
+          result?: unknown;
+          error?: {code?: number; message?: string; data?: {reason?: string}};
+        };
+        if (typeof msg.id !== 'number') return;
+        const entry = pending.get(msg.id);
+        if (!entry) return;
+        pending.delete(msg.id);
+        if (msg.error) {
+          const reason = msg.error.data?.reason || msg.error.message || 'TrueNAS JSON-RPC error';
+          entry.reject(new Error(reason));
+        } else {
+          entry.resolve(msg.result);
+        }
+      } catch {
+        // ignore malformed frames
+      }
+    });
+
+    ws.addEventListener('error', () => {
+      if (!opened) {
+        fail(new TrueNasRpcTransportError('TrueNAS WebSocket handshake failed at /api/current.'));
+      } else {
+        fail(new TrueNasRpcTransportError('TrueNAS WebSocket connection error.'));
+      }
+    });
+
+    ws.addEventListener('close', () => {
+      if (!settled) {
+        fail(
+          new TrueNasRpcTransportError(
+            opened
+              ? 'TrueNAS WebSocket closed before completing RPC calls.'
+              : 'TrueNAS WebSocket upgrade rejected at /api/current.'
+          )
+        );
+      }
+    });
+
+    ws.addEventListener('open', async () => {
+      opened = true;
+      try {
+        let authOk = false;
+        try {
+          const authRes = await callRpc<boolean>('auth.login_with_api_key', [apiKey.trim()]);
+          authOk = Boolean(authRes);
+        } catch (authErr) {
+          const reason = authErr instanceof Error ? authErr.message : 'Invalid API Key';
+          throw new TrueNasRpcAuthError(
+            `TrueNAS / HexOS rejected the API Key (${reason}). Generate a valid key in TrueNAS Settings -> API Keys.`
+          );
+        }
+        if (!authOk) {
+          throw new TrueNasRpcAuthError(
+            'TrueNAS / HexOS rejected the API Key (JSON-RPC auth failed). Generate a valid key in TrueNAS Settings -> API Keys.'
+          );
+        }
+
+        const sysInfo = await callRpc<Record<string, unknown>>('system.info', []);
+        const [poolsRes, disksRes, alertsRes, vmsRes, servicesRes, appsAttempt] = await Promise.all([
+          callRpc<unknown[]>('pool.query', []).catch(() => [] as unknown[]),
+          callRpc<unknown[]>('disk.query', []).catch(() => [] as unknown[]),
+          callRpc<unknown[]>('alert.list', []).catch(() => [] as unknown[]),
+          callRpc<unknown[]>('vm.query', []).catch(() => [] as unknown[]),
+          callRpc<unknown[]>('service.query', []).catch(() => [] as unknown[]),
+          callRpc<unknown[]>('app.query', [])
+            .then((data) => ({ok: true, data}))
+            .catch(() => ({ok: false, data: [] as unknown[]})),
+        ]);
+
+        let resolvedAppsRaw: unknown[] = Array.isArray(appsAttempt.data) ? appsAttempt.data : [];
+        if (!appsAttempt.ok) {
+          const chartData = await callRpc<unknown[]>('chart.release.query', []).catch(() => [] as unknown[]);
+          if (Array.isArray(chartData)) {
+            resolvedAppsRaw = chartData;
+          }
+        }
+
+        const tempMap: Record<string, number> = {};
+        try {
+          const tempRaw = await callRpc<Record<string, unknown>>('disk.temperatures', []);
+          if (tempRaw && typeof tempRaw === 'object') {
+            for (const [k, v] of Object.entries(tempRaw)) {
+              const num = Number(v);
+              if (Number.isFinite(num) && num > 0) tempMap[k] = num;
+            }
+          }
+        } catch {
+          // disk temperatures RPC is optional / best-effort
+        }
+
+        const pollData = buildTrueNasPollData({
+          sysInfo: sysInfo && typeof sysInfo === 'object' ? sysInfo : {},
+          rawPools: Array.isArray(poolsRes) ? poolsRes : [],
+          rawDisks: Array.isArray(disksRes) ? disksRes : [],
+          rawAlerts: Array.isArray(alertsRes) ? alertsRes : [],
+          rawVms: Array.isArray(vmsRes) ? vmsRes : [],
+          rawServices: Array.isArray(servicesRes) ? servicesRes : [],
+          resolvedAppsRaw,
+          tempMap,
+          preferredPlatform,
+        });
+
+        settled = true;
+        cleanup();
+        resolve(pollData);
+      } catch (err) {
+        fail(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  });
+}
+
+async function fetchTrueNasViaRest(
+  base: string,
+  apiKey: string,
+  preferredPlatform: IntegrationSettings['nasPlatform']
+): Promise<{connected: boolean; data: TrueNasPollData | null; error: string | null}> {
+  const sysRes = await fetchTrueNasJson<Record<string, unknown>>(`${base}/api/v2.0/system/info`, apiKey);
+  if (!sysRes.ok) {
+    if (sysRes.status === 401) {
+      return {
+        connected: false,
+        data: null,
+        error: 'TrueNAS / HexOS rejected the API Key (HTTP 401). Generate a valid key in TrueNAS Settings -> API Keys.',
+      };
+    }
+    if (sysRes.status === 403) {
+      return {
+        connected: false,
+        data: null,
+        error: 'TrueNAS / HexOS denied access (HTTP 403). Check API key permissions.',
+      };
+    }
+    if (sysRes.status === 404) {
+      return {
+        connected: false,
+        data: null,
+        error: 'TrueNAS /api/v2.0/system/info returned HTTP 404. Use base URL without /api/v2.0.',
+      };
+    }
+    return {
+      connected: false,
+      data: null,
+      error: `TrueNAS / HexOS API returned HTTP ${sysRes.status}.`,
+    };
+  }
+
+  const sysInfo = sysRes.data || {};
+  const [poolRes, diskRes, alertRes, vmRes, serviceRes, appRes] = await Promise.all([
+    fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/pool`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
+    fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/disk`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
+    fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/alert/list`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
+    fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/vm`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
+    fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/service`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
+    fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/app`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
+  ]);
+
+  let resolvedAppsRaw: unknown[] = Array.isArray(appRes.data) ? appRes.data : [];
+  if (!appRes.ok) {
+    const chartRes = await fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/chart/release`, apiKey).catch(() => ({
+      ok: false,
+      status: 0,
+      data: null,
+    }));
+    if (Array.isArray(chartRes.data)) {
+      resolvedAppsRaw = chartRes.data;
+    }
+  }
+
+  const tempMap: Record<string, number> = {};
+  try {
+    const tempRes = await fetchTrueNasJson<Record<string, unknown>>(`${base}/api/v2.0/disk/temperatures`, apiKey, {
+      method: 'POST',
+      body: '{}',
+      timeoutMs: 3000,
+    });
+    if (tempRes.ok && tempRes.data && typeof tempRes.data === 'object') {
+      for (const [k, v] of Object.entries(tempRes.data)) {
+        const num = Number(v);
+        if (Number.isFinite(num) && num > 0) tempMap[k] = num;
+      }
+    }
+  } catch {
+    // disk temperatures endpoint is optional / best-effort
+  }
+
+  return {
+    connected: true,
+    error: null,
+    data: buildTrueNasPollData({
+      sysInfo,
+      rawPools: Array.isArray(poolRes.data) ? poolRes.data : [],
+      rawDisks: Array.isArray(diskRes.data) ? diskRes.data : [],
+      rawAlerts: Array.isArray(alertRes.data) ? alertRes.data : [],
+      rawVms: Array.isArray(vmRes.data) ? vmRes.data : [],
+      rawServices: Array.isArray(serviceRes.data) ? serviceRes.data : [],
+      resolvedAppsRaw,
+      tempMap,
+      preferredPlatform,
+    }),
+  };
+}
+
 export async function fetchTrueNasData(
   enabled: boolean,
   rawUrl: string,
@@ -2755,242 +3249,47 @@ export async function fetchTrueNasData(
 
   const base = normalizeTrueNasBaseUrl(rawUrl);
   try {
-    const sysRes = await fetchTrueNasJson<Record<string, unknown>>(`${base}/api/v2.0/system/info`, apiKey);
-    if (!sysRes.ok) {
-      if (sysRes.status === 401) {
-        return {
-          connected: false,
-          data: null,
-          error: 'TrueNAS / HexOS rejected the API Key (HTTP 401). Generate a valid key in TrueNAS Settings -> API Keys.',
-        };
+    const wsData = await fetchTrueNasViaWebSocket(base, apiKey, preferredPlatform);
+    return {connected: true, data: wsData, error: null};
+  } catch (wsErr) {
+    if (wsErr instanceof TrueNasRpcAuthError) {
+      return {
+        connected: false,
+        data: null,
+        error: wsErr.message,
+      };
+    }
+
+    const rawMsg = wsErr instanceof Error ? wsErr.message : String(wsErr);
+    if (/SSRF|blocked|scheme|Invalid URL|embedded credentials|hostname is missing/i.test(rawMsg)) {
+      return {
+        connected: false,
+        data: null,
+        error: formatTrueNasFetchError(wsErr, base),
+      };
+    }
+
+    // Automatic fallback to legacy REST /api/v2.0/* only when WebSocket upgrade/transport fails
+    try {
+      const restResult = await fetchTrueNasViaRest(base, apiKey, preferredPlatform);
+      if (restResult.connected) {
+        return restResult;
       }
-      if (sysRes.status === 403) {
-        return {
-          connected: false,
-          data: null,
-          error: 'TrueNAS / HexOS denied access (HTTP 403). Check API key permissions.',
-        };
-      }
-      if (sysRes.status === 404) {
-        return {
-          connected: false,
-          data: null,
-          error: 'TrueNAS /api/v2.0/system/info returned HTTP 404. Use base URL without /api/v2.0.',
-        };
+      if (restResult.error && /HTTP 401|HTTP 403/i.test(restResult.error)) {
+        return restResult;
       }
       return {
         connected: false,
         data: null,
-        error: `TrueNAS / HexOS API returned HTTP ${sysRes.status}.`,
+        error: restResult.error || formatTrueNasFetchError(wsErr, base),
+      };
+    } catch (restErr) {
+      return {
+        connected: false,
+        data: null,
+        error: formatTrueNasFetchError(restErr, base),
       };
     }
-
-    const sysInfo = sysRes.data || {};
-    const [poolRes, diskRes, alertRes, vmRes, serviceRes, appRes] = await Promise.all([
-      fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/pool`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
-      fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/disk`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
-      fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/alert/list`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
-      fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/vm`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
-      fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/service`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
-      fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/app`, apiKey).catch(() => ({ok: false, status: 0, data: null})),
-    ]);
-
-    let resolvedAppsRaw: unknown[] = Array.isArray(appRes.data) ? appRes.data : [];
-    if (!appRes.ok) {
-      const chartRes = await fetchTrueNasJson<unknown[]>(`${base}/api/v2.0/chart/release`, apiKey).catch(() => ({
-        ok: false,
-        status: 0,
-        data: null,
-      }));
-      if (Array.isArray(chartRes.data)) {
-        resolvedAppsRaw = chartRes.data;
-      }
-    }
-
-    let tempMap: Record<string, number> = {};
-    try {
-      const tempRes = await fetchTrueNasJson<Record<string, unknown>>(`${base}/api/v2.0/disk/temperatures`, apiKey, {
-        method: 'POST',
-        body: '{}',
-        timeoutMs: 3000,
-      });
-      if (tempRes.ok && tempRes.data && typeof tempRes.data === 'object') {
-        for (const [k, v] of Object.entries(tempRes.data)) {
-          const num = Number(v);
-          if (Number.isFinite(num) && num > 0) tempMap[k] = num;
-        }
-      }
-    } catch {
-      // disk temperatures endpoint is optional / best-effort
-    }
-
-    const versionStr = String(sysInfo.version ?? 'TrueNAS-SCALE');
-    const hostnameStr = String(sysInfo.hostname ?? 'truenas');
-    const osHint = readHostReleaseHint();
-    const detectedPlatform: 'truenas' | 'hexos' =
-      preferredPlatform === 'hexos' ||
-      /hexos/i.test(versionStr) ||
-      /hexos/i.test(String(sysInfo.system_product ?? '')) ||
-      osHint.flavor === 'hexos'
-        ? 'hexos'
-        : 'truenas';
-
-    const rawPools = Array.isArray(poolRes.data) ? poolRes.data : [];
-    const tasks: ServerTaskInfo[] = [];
-    const zfsPools: ZfsPoolInfo[] = rawPools
-      .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
-      .map((p) => {
-        const name = String(p.name ?? 'tank');
-        const statusUpper = String(p.status ?? 'ONLINE').toUpperCase();
-        const health: ZfsPoolInfo['health'] =
-          statusUpper === 'DEGRADED'
-            ? 'DEGRADED'
-            : statusUpper === 'FAULTED' || statusUpper === 'OFFLINE' || statusUpper === 'UNAVAIL'
-              ? 'FAULTED'
-              : 'ONLINE';
-        const props = (p.properties && typeof p.properties === 'object' ? p.properties : {}) as Record<
-          string,
-          {parsed?: unknown}
-        >;
-        const sizeBytes = Number(p.size ?? props.size?.parsed ?? 0) || 0;
-        const freeBytes = Number(p.free ?? props.free?.parsed ?? 0) || 0;
-        const allocatedRaw = p.allocated ?? props.allocated?.parsed;
-        const usedBytes =
-          allocatedRaw !== undefined && allocatedRaw !== null
-            ? Number(allocatedRaw) || 0
-            : Math.max(0, sizeBytes - freeBytes);
-
-        const scan = p.scan && typeof p.scan === 'object' ? (p.scan as Record<string, unknown>) : null;
-        if (scan && String(scan.state ?? '').toUpperCase() === 'SCANNING') {
-          const pct = Number(scan.percentage ?? 0) || 0;
-          tasks.push({
-            id: `zfs-scan-${name}`,
-            name: `ZFS ${String(scan.function ?? 'SCRUB')} (${name})`,
-            category: 'parity',
-            status: 'running',
-            progressPercent: Number(pct.toFixed(1)),
-            speedText: 'Scanning pool',
-            etaText: 'In progress',
-            schedule: 'ZFS Pool Maintenance',
-            lastRun: 'In progress',
-          });
-        }
-
-        return {
-          name,
-          health,
-          sizeBytes,
-          usedBytes: sizeBytes > 0 ? Math.min(sizeBytes, usedBytes) : usedBytes,
-          arcHitRatio: 0,
-          dedupRatio: 1.0,
-        };
-      });
-
-    const rawDisks = Array.isArray(diskRes.data) ? diskRes.data : [];
-    const disks: DiskInfo[] = rawDisks
-      .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === 'object'))
-      .map((d, idx) => {
-        const devName = String(d.name ?? d.devname ?? `disk${idx}`);
-        const diskType = String(d.type ?? '').toUpperCase();
-        const poolName = typeof d.pool === 'string' && d.pool ? d.pool : '';
-        const tempFromMap = tempMap[devName] ?? tempMap[devName.replace(/^\/dev\//, '')];
-        const tempDirect = Number(d.temperature ?? 0);
-        const tempC =
-          Number.isFinite(tempFromMap) && tempFromMap > 0
-            ? tempFromMap
-            : Number.isFinite(tempDirect) && tempDirect > 0
-              ? tempDirect
-              : 0;
-        return {
-          id: devName.replace(/[^a-zA-Z0-9_-]/g, '_'),
-          name: poolName ? `${devName} (${poolName})` : devName,
-          device: devName.startsWith('/dev/') ? devName : `/dev/${devName}`,
-          role: poolName ? 'zfs' : diskType === 'SSD' ? 'cache' : 'data',
-          model: String(d.model ?? d.description ?? (diskType || 'ZFS Drive')).trim(),
-          sizeBytes: Number(d.size ?? 0) || 0,
-          usedBytes: 0,
-          tempC,
-          smartStatus: 'PASSED',
-          spinState: 'active',
-          readMBps: 0,
-          writeMBps: 0,
-          errors: 0,
-        };
-      });
-
-    const rawAlerts = Array.isArray(alertRes.data) ? alertRes.data : [];
-    const alertsCount = rawAlerts.filter((a) => {
-      if (!a || typeof a !== 'object') return false;
-      return !(a as Record<string, unknown>).dismissed;
-    }).length;
-
-    const containers: DockerContainerInfo[] = resolvedAppsRaw
-      .filter((a): a is Record<string, unknown> => Boolean(a && typeof a === 'object'))
-      .map((a) => {
-        const name = String(a.name ?? a.id ?? 'app');
-        const stateRaw = String(a.state ?? a.status ?? '').toUpperCase();
-        const isRunning = stateRaw === 'RUNNING' || stateRaw === 'ACTIVE' || stateRaw === 'DEPLOYING';
-        const metadata = (a.metadata && typeof a.metadata === 'object' ? a.metadata : {}) as Record<string, unknown>;
-        return {
-          id: `app-${String(a.id ?? name)}`,
-          name,
-          image: String(a.human_version ?? metadata.app_version ?? a.catalog ?? 'TrueNAS App'),
-          state: isRunning ? 'running' : 'exited',
-          statusText: stateRaw || 'unknown',
-          cpuPercent: 0,
-          memUsedMB: 0,
-          memLimitMB: 0,
-          ports: '-',
-          updateAvailable: Boolean(a.upgrade_available ?? a.update_available),
-        };
-      });
-
-    const rawVms = Array.isArray(vmRes.data) ? vmRes.data : [];
-    const vms: VmInfo[] = rawVms
-      .filter((v): v is Record<string, unknown> => Boolean(v && typeof v === 'object'))
-      .map((v) => {
-        const st = (v.status && typeof v.status === 'object' ? v.status : {}) as Record<string, unknown>;
-        const stateStr = String(st.state ?? 'STOPPED').toUpperCase();
-        return {
-          id: `vm-${String(v.id ?? v.name ?? 'vm')}`,
-          name: String(v.name ?? 'VM'),
-          state: stateStr === 'RUNNING' ? 'running' : 'shutoff',
-          vcpus: Number(v.vcpus ?? 1) || 1,
-          memoryMB: Number(v.memory ?? 0) || 0,
-          cpuPercent: 0,
-        };
-      });
-
-    const rawServices = Array.isArray(serviceRes.data) ? serviceRes.data : [];
-    const upsService = rawServices.find(
-      (s): s is Record<string, unknown> =>
-        Boolean(s && typeof s === 'object' && String((s as Record<string, unknown>).service ?? '').toLowerCase() === 'ups')
-    );
-    const upsConnected = Boolean(upsService && String(upsService.state ?? '').toUpperCase() === 'RUNNING');
-
-    return {
-      connected: true,
-      error: null,
-      data: {
-        platform: detectedPlatform,
-        hostname: hostnameStr,
-        version: versionStr,
-        alertsCount,
-        zfsPools,
-        disks,
-        containers,
-        vms,
-        tasks,
-        upsConnected,
-        upsStatus: 'ONLINE',
-      },
-    };
-  } catch (err) {
-    return {
-      connected: false,
-      data: null,
-      error: formatTrueNasFetchError(err, base),
-    };
   }
 }
 

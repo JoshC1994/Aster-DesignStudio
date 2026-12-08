@@ -131,7 +131,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-ov-chart",
-        type: "apex_area",
+        type: "chart_area",
         x: 328,
         y: 16,
         w: 364,
@@ -149,7 +149,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-ov-radial",
-        type: "apex_radial",
+        type: "chart_radial",
         x: 704,
         y: 16,
         w: 240,
@@ -210,7 +210,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-dt-bar",
-        type: "apex_bar",
+        type: "chart_bar",
         x: 488,
         y: 16,
         w: 456,
@@ -303,7 +303,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-ng-netchart",
-        type: "apex_area",
+        type: "chart_area",
         x: 16,
         y: 160,
         w: 612,
@@ -321,7 +321,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-ng-ram",
-        type: "apex_radial",
+        type: "chart_radial",
         x: 640,
         y: 160,
         w: 304,
@@ -430,7 +430,7 @@ var PREMADE_SCREENS = [
     widgets: [
       {
         id: "w-nt-bars",
-        type: "apex_bar",
+        type: "chart_bar",
         x: 16,
         y: 16,
         w: 516,
@@ -446,7 +446,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-nt-hbar",
-        type: "apex_hbar",
+        type: "chart_hbar",
         x: 544,
         y: 16,
         w: 400,
@@ -462,7 +462,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-nt-area",
-        type: "apex_area",
+        type: "chart_area",
         x: 16,
         y: 212,
         w: 612,
@@ -480,7 +480,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-nt-radial",
-        type: "apex_radial",
+        type: "chart_radial",
         x: 640,
         y: 212,
         w: 304,
@@ -525,7 +525,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-dn-net",
-        type: "apex_area",
+        type: "chart_area",
         x: 488,
         y: 16,
         w: 456,
@@ -639,7 +639,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-hw-array",
-        type: "apex_radial",
+        type: "chart_radial",
         x: 776,
         y: 20,
         w: 164,
@@ -656,7 +656,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-hw-chart",
-        type: "apex_area",
+        type: "chart_area",
         x: 20,
         y: 168,
         w: 920,
@@ -720,7 +720,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-oem-chart",
-        type: "apex_area",
+        type: "chart_area",
         x: 328,
         y: 16,
         w: 364,
@@ -739,7 +739,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-oem-radial",
-        type: "apex_radial",
+        type: "chart_radial",
         x: 704,
         y: 16,
         w: 240,
@@ -800,7 +800,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-zfs-arc",
-        type: "apex_radial",
+        type: "chart_radial",
         x: 16,
         y: 194,
         w: 296,
@@ -816,7 +816,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-zfs-perf",
-        type: "apex_area",
+        type: "chart_area",
         x: 324,
         y: 16,
         w: 620,
@@ -863,7 +863,7 @@ var PREMADE_SCREENS = [
     widgets: [
       {
         id: "w-gpu-util",
-        type: "apex_radial",
+        type: "chart_radial",
         x: 16,
         y: 16,
         w: 224,
@@ -973,7 +973,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-dh-radial",
-        type: "apex_radial",
+        type: "chart_radial",
         x: 588,
         y: 16,
         w: 356,
@@ -1004,7 +1004,7 @@ var PREMADE_SCREENS = [
       },
       {
         id: "w-dh-bars",
-        type: "apex_bar",
+        type: "chart_bar",
         x: 588,
         y: 172,
         w: 356,
@@ -1034,7 +1034,7 @@ var PREMADE_SCREENS = [
     widgets: [
       {
         id: "w-ntw-area",
-        type: "apex_area",
+        type: "chart_area",
         x: 16,
         y: 16,
         w: 612,
@@ -4713,7 +4713,7 @@ function renderWidgetSvg(params) {
         truncateChars(friendly, Math.max(8, Math.floor(bodyW / (subSize * 0.62))))
       )}</text>`
     );
-  } else if (w.type === "apex_area") {
+  } else if (w.type === "chart_area") {
     const palette = [
       accent,
       ...MULTI_SERIES_PALETTE.filter((c) => c.toLowerCase() !== accent.toLowerCase())
@@ -4772,7 +4772,7 @@ function renderWidgetSvg(params) {
         yMaxOverride: yMax
       })
     );
-  } else if (w.type === "apex_radial") {
+  } else if (w.type === "chart_radial") {
     let value = null;
     let unit = "%";
     let label = "Value";
@@ -4824,7 +4824,7 @@ function renderWidgetSvg(params) {
         label
       )}</text>`
     );
-  } else if (w.type === "apex_bar" || w.type === "apex_hbar") {
+  } else if (w.type === "chart_bar" || w.type === "chart_hbar") {
     const items = boundEntities.length > 0 ? boundEntities.slice(0, 6).map((e) => ({
       label: truncateChars(e.tag, 10),
       val: e.numericValue ?? 0,
@@ -4840,7 +4840,7 @@ function renderWidgetSvg(params) {
       );
     } else {
       const maxVal = Math.max(10, ...items.map((i) => i.val));
-      if (w.type === "apex_hbar") {
+      if (w.type === "chart_hbar") {
         const hSize = Math.round(12.5 * Math.min(1.25, scale));
         const rowH = Math.min(32, Math.max(20, Math.floor(bodyH / items.length)));
         items.forEach((it, idx) => {
@@ -4892,9 +4892,9 @@ function renderWidgetSvg(params) {
         });
       }
     }
-  } else if (w.type === "apex_custom") {
+  } else if (w.type === "chart_custom") {
     try {
-      let hydrated = (w.apexCode || "{}").replace(/"\{\{history:([^}]+)\}\}"/g, (_m, id) => {
+      let hydrated = (w.plotlyCode || "{}").replace(/"\{\{history:([^}]+)\}\}"/g, (_m, id) => {
         const ent = exposedEntities.find((e) => e.id === id.trim());
         return JSON.stringify(ent?.history ?? []);
       });
@@ -4903,10 +4903,11 @@ function renderWidgetSvg(params) {
         return JSON.stringify(ent?.numericValue ?? ent?.rawValue ?? 0);
       });
       const parsed = JSON.parse(hydrated);
-      const chartType = parsed.chart?.type || "area";
-      const cols = Array.isArray(parsed.colors) && parsed.colors.length > 0 ? parsed.colors : [accent];
-      if (chartType === "radialBar" || chartType === "donut") {
-        const firstVal = typeof parsed.series?.[0] === "number" ? parsed.series[0] : 0;
+      const traces = Array.isArray(parsed.data) ? parsed.data : [];
+      const firstTrace = traces[0];
+      if (firstTrace?.type === "pie") {
+        const firstVal = Number(firstTrace.values?.[0] ?? 0) || 0;
+        const pieColor = safeColor(firstTrace.marker?.colors?.[0], accent);
         const cx = bodyX + bodyW / 2;
         const cy = bodyY + bodyH / 2 + 2;
         const r = Math.max(20, Math.min(bodyW, bodyH) * 0.43);
@@ -4916,10 +4917,7 @@ function renderWidgetSvg(params) {
         );
         if (firstVal > 0) {
           parts.push(
-            `<path d="${describeArc(cx, cy, r, 0, Math.min(100, firstVal) / 100 * 360)}" fill="none" stroke="${safeColor(
-              cols[0],
-              accent
-            )}" stroke-width="${strokeW}" stroke-linecap="round" />`
+            `<path d="${describeArc(cx, cy, r, 0, Math.min(100, firstVal) / 100 * 360)}" fill="none" stroke="${pieColor}" stroke-width="${strokeW}" stroke-linecap="round" />`
           );
         }
         parts.push(
@@ -4927,12 +4925,41 @@ function renderWidgetSvg(params) {
             firstVal
           )}%</text>`
         );
+      } else if (firstTrace?.type === "bar") {
+        const yVals = Array.isArray(firstTrace.y) ? firstTrace.y.map(Number) : [];
+        const xLbls = Array.isArray(firstTrace.x) ? firstTrace.x.map(String) : [];
+        const items = yVals.map((val, idx) => ({ label: xLbls[idx] || `#${idx + 1}`, val: Number.isFinite(val) ? val : 0 })).slice(0, 6);
+        const maxVal = Math.max(10, ...items.map((i) => i.val));
+        const barCol = safeColor(firstTrace.marker?.color, accent);
+        const valSize = Math.round(12 * Math.min(1.25, scale));
+        const lblSize = Math.round(11 * Math.min(1.2, scale));
+        const colStep = bodyW / Math.max(1, items.length);
+        const barW = Math.max(14, Math.min(54, colStep * 0.58));
+        const chartBaseY = bodyY + bodyH - (lblSize + 8);
+        const maxBarH = Math.max(16, bodyH - (lblSize + valSize + 18));
+        items.forEach((it, idx) => {
+          const cx = bodyX + idx * colStep + colStep / 2;
+          const bh = Math.max(3, Math.round(Math.max(0, it.val) / maxVal * maxBarH));
+          const bx = cx - barW / 2;
+          const by = chartBaseY - bh;
+          parts.push(`<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh}" rx="3" fill="${barCol}" />`);
+          parts.push(
+            `<text x="${cx.toFixed(1)}" y="${(by - 5).toFixed(1)}" text-anchor="middle" font-size="${valSize}" font-weight="700" fill="${textCol}">${escapeXml(
+              `${Math.round(it.val)}`
+            )}</text>`
+          );
+          parts.push(
+            `<text x="${cx.toFixed(1)}" y="${bodyY + bodyH - 2}" text-anchor="middle" font-size="${lblSize}" fill="#94A3B8">${escapeXml(
+              truncateChars(it.label, 8)
+            )}</text>`
+          );
+        });
       } else {
-        const seriesList = Array.isArray(parsed.series) ? parsed.series.filter((s) => typeof s === "object" && s !== null).map((s, idx) => ({
-          name: s.name || `Series ${idx + 1}`,
-          color: safeColor(cols[idx % cols.length], accent),
-          data: Array.isArray(s.data) ? s.data.map(Number).filter((n) => Number.isFinite(n)) : []
-        })) : [];
+        const seriesList = traces.map((t, idx) => ({
+          name: t.name || `Series ${idx + 1}`,
+          color: safeColor(t.line?.color || t.marker?.color, MULTI_SERIES_PALETTE[idx % MULTI_SERIES_PALETTE.length] || accent),
+          data: Array.isArray(t.y) ? t.y.map(Number).filter((n) => Number.isFinite(n)) : []
+        }));
         parts.push(
           renderLineAreaSeriesSvg({
             x: bodyX,
@@ -4940,8 +4967,8 @@ function renderWidgetSvg(params) {
             w: bodyW,
             h: bodyH,
             seriesList,
-            isArea: chartType !== "line",
-            isSmooth: parsed.stroke?.curve !== "straight",
+            isArea: firstTrace?.fill === "tozeroy" || firstTrace?.fill === "tonexty",
+            isSmooth: firstTrace?.line?.shape !== "linear",
             unit: "",
             textColor: textCol,
             uid,
@@ -4951,7 +4978,7 @@ function renderWidgetSvg(params) {
       }
     } catch {
       parts.push(
-        `<text x="${bodyX}" y="${bodyY + 20}" font-size="13" fill="#F87171">Invalid ApexCharts JSON</text>`
+        `<text x="${bodyX}" y="${bodyY + 20}" font-size="13" fill="#F87171">Invalid Plotly JSON</text>`
       );
     }
   }
@@ -5875,44 +5902,74 @@ function getDirectorySizeBytes(dirPath) {
   }
   return total;
 }
-var WidgetSchema = z.object({
-  id: z.string().min(1).max(120),
-  type: z.enum([
-    "entity_number",
-    "entity_list",
-    "clock",
-    "cpu_load",
-    "memory_bar",
-    "array_status",
-    "docker_list",
-    "vm_list",
-    "alerts_status",
-    "active_tasks",
-    "active_users",
-    "disk_thermals",
-    "ha_entity",
-    "apex_area",
-    "apex_radial",
-    "apex_bar",
-    "apex_hbar",
-    "apex_custom",
-    "custom_html",
-    "image_layer",
-    "custom_text",
-    "divider"
-  ]),
-  x: z.number().finite(),
-  y: z.number().finite(),
-  w: z.number().finite().positive(),
-  h: z.number().finite().positive(),
-  title: z.string().max(120),
-  accentColor: z.string().max(32),
-  textColor: z.string().max(32),
-  bgColor: z.string().max(32),
-  bgOpacity: z.number().min(0).max(1),
-  borderOpacity: z.number().min(0).max(1),
-  fontScale: z.number().min(0.4).max(4)
-}).passthrough();
+function normalizeWidgetRecord(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const copy = { ...raw };
+  if (typeof copy.type === "string" && !copy.type.startsWith("chart_")) {
+    const legacyMatch = copy.type.match(/^[a-z0-9-]+_(area|radial|bar|hbar|custom)$/);
+    if (legacyMatch) {
+      copy.type = `chart_${legacyMatch[1]}`;
+    }
+  }
+  if (copy.plotlyCode === void 0) {
+    const legacyCodeKey = Object.keys(copy).find(
+      (k) => k.endsWith("Code") && k !== "htmlCode" && k !== "plotlyCode" && typeof copy[k] === "string"
+    );
+    if (legacyCodeKey) {
+      copy.plotlyCode = copy[legacyCodeKey];
+      delete copy[legacyCodeKey];
+    }
+  }
+  return copy;
+}
+function normalizeScreenWidgets(screen) {
+  if (!screen || typeof screen !== "object" || !Array.isArray(screen.widgets)) return screen;
+  return {
+    ...screen,
+    widgets: screen.widgets.map((w) => normalizeWidgetRecord(w))
+  };
+}
+var WidgetSchema = z.preprocess(
+  normalizeWidgetRecord,
+  z.object({
+    id: z.string().min(1).max(120),
+    type: z.enum([
+      "entity_number",
+      "entity_list",
+      "clock",
+      "cpu_load",
+      "memory_bar",
+      "array_status",
+      "docker_list",
+      "vm_list",
+      "alerts_status",
+      "active_tasks",
+      "active_users",
+      "disk_thermals",
+      "ha_entity",
+      "chart_area",
+      "chart_radial",
+      "chart_bar",
+      "chart_hbar",
+      "chart_custom",
+      "custom_html",
+      "image_layer",
+      "custom_text",
+      "divider"
+    ]),
+    x: z.number().finite(),
+    y: z.number().finite(),
+    w: z.number().finite().positive(),
+    h: z.number().finite().positive(),
+    title: z.string().max(120),
+    accentColor: z.string().max(32),
+    textColor: z.string().max(32),
+    bgColor: z.string().max(32),
+    bgOpacity: z.number().min(0).max(1),
+    borderOpacity: z.number().min(0).max(1),
+    fontScale: z.number().min(0.4).max(4)
+  }).passthrough()
+);
 var LcdScreenSchema = z.object({
   id: z.string().min(1).max(120),
   name: z.string().min(1).max(120),
@@ -8233,10 +8290,16 @@ function normalizeTrueNasBaseUrl(rawUrl) {
   if (!trimmed) return "";
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    if (parsed.protocol === "ws:") {
+      parsed.protocol = "http:";
+    } else if (parsed.protocol === "wss:") {
+      parsed.protocol = "https:";
+    } else if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return trimmed;
     }
     let cleanPath = parsed.pathname.replace(/\/+$/, "");
+    cleanPath = cleanPath.replace(/\/api\/current(?:\/.*)?$/i, "");
+    cleanPath = cleanPath.replace(/\/websocket(?:\/.*)?$/i, "");
     cleanPath = cleanPath.replace(/\/api\/v2\.0(?:\/.*)?$/i, "");
     cleanPath = cleanPath.replace(/\/ui(?:\/.*)?$/i, "");
     parsed.pathname = cleanPath || "/";
@@ -8244,8 +8307,13 @@ function normalizeTrueNasBaseUrl(rawUrl) {
     parsed.hash = "";
     return parsed.toString().replace(/\/+$/, "");
   } catch {
-    return trimmed.replace(/\/api\/v2\.0(?:\/.*)?$/i, "");
+    return trimmed.replace(/^ws:\/\//i, "http://").replace(/^wss:\/\//i, "https://").replace(/\/(?:api\/current|websocket|api\/v2\.0|ui)(?:\/.*)?$/i, "");
   }
+}
+function toTrueNasWebSocketUrl(rawUrl) {
+  const httpBase = normalizeTrueNasBaseUrl(rawUrl);
+  if (!httpBase) return "";
+  return `${httpBase.replace(/^http:\/\//i, "ws://").replace(/^https:\/\//i, "wss://")}/api/current`;
 }
 function formatTrueNasFetchError(err, rawUrl) {
   const msg = err instanceof Error ? err.message : String(err);
@@ -8254,7 +8322,7 @@ function formatTrueNasFetchError(err, rawUrl) {
     hostname = new URL(rawUrl).hostname.toLowerCase();
   } catch {
   }
-  if (err instanceof Error && (err.name === "AbortError" || /abort/i.test(msg))) {
+  if (err instanceof Error && (err.name === "AbortError" || /abort|timed out/i.test(msg))) {
     return "TrueNAS / HexOS API request timed out after 6s. Check URL and LAN connectivity.";
   }
   if (/SELF_SIGNED|UNABLE_TO_VERIFY_LEAF_SIGNATURE|CERT_|certificate/i.test(msg)) {
@@ -8268,6 +8336,9 @@ function formatTrueNasFetchError(err, rawUrl) {
   }
   if (/SSRF|blocked|scheme|Invalid URL|embedded credentials|hostname is missing/i.test(msg)) {
     return msg;
+  }
+  if (/authentication|auth\.login|api key|401/i.test(msg)) {
+    return "TrueNAS / HexOS rejected the API Key. Generate a valid key in TrueNAS Settings -> API Keys.";
   }
   return `Unable to reach TrueNAS / HexOS API${hostname ? ` (${hostname})` : ""}. Check URL and API Key.`;
 }
@@ -8296,6 +8367,380 @@ async function fetchTrueNasJson(url, apiKey, options) {
     return { ok: false, status: res.status, data: null };
   }
 }
+function buildTrueNasPollData(params) {
+  const { sysInfo, rawPools, rawDisks, rawAlerts, rawVms, rawServices, resolvedAppsRaw, tempMap, preferredPlatform } = params;
+  const versionStr = String(sysInfo.version ?? "TrueNAS-SCALE");
+  const hostnameStr = String(sysInfo.hostname ?? "truenas");
+  const osHint = readHostReleaseHint();
+  const detectedPlatform = preferredPlatform === "hexos" || /hexos/i.test(versionStr) || /hexos/i.test(String(sysInfo.system_product ?? "")) || osHint.flavor === "hexos" ? "hexos" : "truenas";
+  const tasks = [];
+  const zfsPools = rawPools.filter((p) => Boolean(p && typeof p === "object")).map((p) => {
+    const name = String(p.name ?? "tank");
+    const statusUpper = String(p.status ?? "ONLINE").toUpperCase();
+    const health = statusUpper === "DEGRADED" ? "DEGRADED" : statusUpper === "FAULTED" || statusUpper === "OFFLINE" || statusUpper === "UNAVAIL" ? "FAULTED" : "ONLINE";
+    const props = p.properties && typeof p.properties === "object" ? p.properties : {};
+    const sizeBytes = Number(p.size ?? props.size?.parsed ?? 0) || 0;
+    const freeBytes = Number(p.free ?? props.free?.parsed ?? 0) || 0;
+    const allocatedRaw = p.allocated ?? props.allocated?.parsed;
+    const usedBytes = allocatedRaw !== void 0 && allocatedRaw !== null ? Number(allocatedRaw) || 0 : Math.max(0, sizeBytes - freeBytes);
+    const scan = p.scan && typeof p.scan === "object" ? p.scan : null;
+    if (scan && String(scan.state ?? "").toUpperCase() === "SCANNING") {
+      const pct = Number(scan.percentage ?? 0) || 0;
+      tasks.push({
+        id: `zfs-scan-${name}`,
+        name: `ZFS ${String(scan.function ?? "SCRUB")} (${name})`,
+        category: "parity",
+        status: "running",
+        progressPercent: Number(pct.toFixed(1)),
+        speedText: "Scanning pool",
+        etaText: "In progress",
+        schedule: "ZFS Pool Maintenance",
+        lastRun: "In progress"
+      });
+    }
+    return {
+      name,
+      health,
+      sizeBytes,
+      usedBytes: sizeBytes > 0 ? Math.min(sizeBytes, usedBytes) : usedBytes,
+      arcHitRatio: 0,
+      dedupRatio: 1
+    };
+  });
+  const disks = rawDisks.filter((d) => Boolean(d && typeof d === "object")).map((d, idx) => {
+    const devName = String(d.name ?? d.devname ?? `disk${idx}`);
+    const diskType = String(d.type ?? "").toUpperCase();
+    const poolName = typeof d.pool === "string" && d.pool ? d.pool : "";
+    const tempFromMap = tempMap[devName] ?? tempMap[devName.replace(/^\/dev\//, "")];
+    const tempDirect = Number(d.temperature ?? 0);
+    const tempC = Number.isFinite(tempFromMap) && tempFromMap > 0 ? tempFromMap : Number.isFinite(tempDirect) && tempDirect > 0 ? tempDirect : 0;
+    return {
+      id: devName.replace(/[^a-zA-Z0-9_-]/g, "_"),
+      name: poolName ? `${devName} (${poolName})` : devName,
+      device: devName.startsWith("/dev/") ? devName : `/dev/${devName}`,
+      role: poolName ? "zfs" : diskType === "SSD" ? "cache" : "data",
+      model: String(d.model ?? d.description ?? (diskType || "ZFS Drive")).trim(),
+      sizeBytes: Number(d.size ?? 0) || 0,
+      usedBytes: 0,
+      tempC,
+      smartStatus: "PASSED",
+      spinState: "active",
+      readMBps: 0,
+      writeMBps: 0,
+      errors: 0
+    };
+  });
+  const alertsCount = rawAlerts.filter((a) => {
+    if (!a || typeof a !== "object") return false;
+    return !a.dismissed;
+  }).length;
+  const containers = resolvedAppsRaw.filter((a) => Boolean(a && typeof a === "object")).map((a) => {
+    const name = String(a.name ?? a.id ?? "app");
+    const stateRaw = String(a.state ?? a.status ?? "").toUpperCase();
+    const isRunning = stateRaw === "RUNNING" || stateRaw === "ACTIVE" || stateRaw === "DEPLOYING";
+    const metadata = a.metadata && typeof a.metadata === "object" ? a.metadata : {};
+    return {
+      id: `app-${String(a.id ?? name)}`,
+      name,
+      image: String(a.human_version ?? metadata.app_version ?? a.catalog ?? "TrueNAS App"),
+      state: isRunning ? "running" : "exited",
+      statusText: stateRaw || "unknown",
+      cpuPercent: 0,
+      memUsedMB: 0,
+      memLimitMB: 0,
+      ports: "-",
+      updateAvailable: Boolean(a.upgrade_available ?? a.update_available)
+    };
+  });
+  const vms = rawVms.filter((v) => Boolean(v && typeof v === "object")).map((v) => {
+    const st = v.status && typeof v.status === "object" ? v.status : {};
+    const stateStr = String(st.state ?? "STOPPED").toUpperCase();
+    return {
+      id: `vm-${String(v.id ?? v.name ?? "vm")}`,
+      name: String(v.name ?? "VM"),
+      state: stateStr === "RUNNING" ? "running" : "shutoff",
+      vcpus: Number(v.vcpus ?? 1) || 1,
+      memoryMB: Number(v.memory ?? 0) || 0,
+      cpuPercent: 0
+    };
+  });
+  const upsService = rawServices.find(
+    (s) => Boolean(s && typeof s === "object" && String(s.service ?? "").toLowerCase() === "ups")
+  );
+  const upsConnected = Boolean(upsService && String(upsService.state ?? "").toUpperCase() === "RUNNING");
+  return {
+    platform: detectedPlatform,
+    hostname: hostnameStr,
+    version: versionStr,
+    alertsCount,
+    zfsPools,
+    disks,
+    containers,
+    vms,
+    tasks,
+    upsConnected,
+    upsStatus: "ONLINE"
+  };
+}
+var TrueNasRpcAuthError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "TrueNasRpcAuthError";
+  }
+};
+var TrueNasRpcTransportError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "TrueNasRpcTransportError";
+  }
+};
+async function fetchTrueNasViaWebSocket(base, apiKey, preferredPlatform) {
+  await assertSafeOutboundUrl(base);
+  const wsUrl = toTrueNasWebSocketUrl(base);
+  const WsCtor = globalThis.WebSocket;
+  if (typeof WsCtor !== "function") {
+    throw new TrueNasRpcTransportError("Native WebSocket client is unavailable in this runtime.");
+  }
+  return await new Promise((resolve, reject) => {
+    let settled = false;
+    let opened = false;
+    let nextId = 1;
+    let totalBytes = 0;
+    const pending = /* @__PURE__ */ new Map();
+    let ws;
+    try {
+      ws = new WsCtor(wsUrl);
+    } catch (err) {
+      reject(new TrueNasRpcTransportError(err instanceof Error ? err.message : "Unable to open WebSocket"));
+      return;
+    }
+    const cleanup = () => {
+      clearTimeout(overallTimer);
+      try {
+        if (ws.readyState === WsCtor.OPEN || ws.readyState === WsCtor.CONNECTING) {
+          ws.close();
+        }
+      } catch {
+      }
+    };
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      for (const entry of pending.values()) {
+        entry.reject(err);
+      }
+      pending.clear();
+      cleanup();
+      reject(err);
+    };
+    const overallTimer = setTimeout(() => {
+      const err = new Error("TrueNAS / HexOS WebSocket API request timed out after 6s.");
+      err.name = "AbortError";
+      fail(err);
+    }, TRUENAS_TIMEOUT_MS);
+    const callRpc = (method, params = []) => {
+      return new Promise((resCall, rejCall) => {
+        if (settled || ws.readyState !== WsCtor.OPEN) {
+          rejCall(new TrueNasRpcTransportError("TrueNAS WebSocket is not open."));
+          return;
+        }
+        const id = nextId++;
+        pending.set(id, {
+          resolve: (val) => resCall(val),
+          reject: rejCall
+        });
+        try {
+          ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+        } catch (err) {
+          pending.delete(id);
+          rejCall(new TrueNasRpcTransportError(err instanceof Error ? err.message : "WebSocket send failed"));
+        }
+      });
+    };
+    ws.addEventListener("message", (ev) => {
+      try {
+        const raw = typeof ev.data === "string" ? ev.data : String(ev.data ?? "");
+        totalBytes += Buffer.byteLength(raw, "utf8");
+        if (totalBytes > TRUENAS_MAX_BYTES) {
+          fail(new Error("TrueNAS WebSocket response exceeded size limit."));
+          return;
+        }
+        const msg = JSON.parse(raw);
+        if (typeof msg.id !== "number") return;
+        const entry = pending.get(msg.id);
+        if (!entry) return;
+        pending.delete(msg.id);
+        if (msg.error) {
+          const reason = msg.error.data?.reason || msg.error.message || "TrueNAS JSON-RPC error";
+          entry.reject(new Error(reason));
+        } else {
+          entry.resolve(msg.result);
+        }
+      } catch {
+      }
+    });
+    ws.addEventListener("error", () => {
+      if (!opened) {
+        fail(new TrueNasRpcTransportError("TrueNAS WebSocket handshake failed at /api/current."));
+      } else {
+        fail(new TrueNasRpcTransportError("TrueNAS WebSocket connection error."));
+      }
+    });
+    ws.addEventListener("close", () => {
+      if (!settled) {
+        fail(
+          new TrueNasRpcTransportError(
+            opened ? "TrueNAS WebSocket closed before completing RPC calls." : "TrueNAS WebSocket upgrade rejected at /api/current."
+          )
+        );
+      }
+    });
+    ws.addEventListener("open", async () => {
+      opened = true;
+      try {
+        let authOk = false;
+        try {
+          const authRes = await callRpc("auth.login_with_api_key", [apiKey.trim()]);
+          authOk = Boolean(authRes);
+        } catch (authErr) {
+          const reason = authErr instanceof Error ? authErr.message : "Invalid API Key";
+          throw new TrueNasRpcAuthError(
+            `TrueNAS / HexOS rejected the API Key (${reason}). Generate a valid key in TrueNAS Settings -> API Keys.`
+          );
+        }
+        if (!authOk) {
+          throw new TrueNasRpcAuthError(
+            "TrueNAS / HexOS rejected the API Key (JSON-RPC auth failed). Generate a valid key in TrueNAS Settings -> API Keys."
+          );
+        }
+        const sysInfo = await callRpc("system.info", []);
+        const [poolsRes, disksRes, alertsRes, vmsRes, servicesRes, appsAttempt] = await Promise.all([
+          callRpc("pool.query", []).catch(() => []),
+          callRpc("disk.query", []).catch(() => []),
+          callRpc("alert.list", []).catch(() => []),
+          callRpc("vm.query", []).catch(() => []),
+          callRpc("service.query", []).catch(() => []),
+          callRpc("app.query", []).then((data) => ({ ok: true, data })).catch(() => ({ ok: false, data: [] }))
+        ]);
+        let resolvedAppsRaw = Array.isArray(appsAttempt.data) ? appsAttempt.data : [];
+        if (!appsAttempt.ok) {
+          const chartData = await callRpc("chart.release.query", []).catch(() => []);
+          if (Array.isArray(chartData)) {
+            resolvedAppsRaw = chartData;
+          }
+        }
+        const tempMap = {};
+        try {
+          const tempRaw = await callRpc("disk.temperatures", []);
+          if (tempRaw && typeof tempRaw === "object") {
+            for (const [k, v] of Object.entries(tempRaw)) {
+              const num = Number(v);
+              if (Number.isFinite(num) && num > 0) tempMap[k] = num;
+            }
+          }
+        } catch {
+        }
+        const pollData = buildTrueNasPollData({
+          sysInfo: sysInfo && typeof sysInfo === "object" ? sysInfo : {},
+          rawPools: Array.isArray(poolsRes) ? poolsRes : [],
+          rawDisks: Array.isArray(disksRes) ? disksRes : [],
+          rawAlerts: Array.isArray(alertsRes) ? alertsRes : [],
+          rawVms: Array.isArray(vmsRes) ? vmsRes : [],
+          rawServices: Array.isArray(servicesRes) ? servicesRes : [],
+          resolvedAppsRaw,
+          tempMap,
+          preferredPlatform
+        });
+        settled = true;
+        cleanup();
+        resolve(pollData);
+      } catch (err) {
+        fail(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  });
+}
+async function fetchTrueNasViaRest(base, apiKey, preferredPlatform) {
+  const sysRes = await fetchTrueNasJson(`${base}/api/v2.0/system/info`, apiKey);
+  if (!sysRes.ok) {
+    if (sysRes.status === 401) {
+      return {
+        connected: false,
+        data: null,
+        error: "TrueNAS / HexOS rejected the API Key (HTTP 401). Generate a valid key in TrueNAS Settings -> API Keys."
+      };
+    }
+    if (sysRes.status === 403) {
+      return {
+        connected: false,
+        data: null,
+        error: "TrueNAS / HexOS denied access (HTTP 403). Check API key permissions."
+      };
+    }
+    if (sysRes.status === 404) {
+      return {
+        connected: false,
+        data: null,
+        error: "TrueNAS /api/v2.0/system/info returned HTTP 404. Use base URL without /api/v2.0."
+      };
+    }
+    return {
+      connected: false,
+      data: null,
+      error: `TrueNAS / HexOS API returned HTTP ${sysRes.status}.`
+    };
+  }
+  const sysInfo = sysRes.data || {};
+  const [poolRes, diskRes, alertRes, vmRes, serviceRes, appRes] = await Promise.all([
+    fetchTrueNasJson(`${base}/api/v2.0/pool`, apiKey).catch(() => ({ ok: false, status: 0, data: null })),
+    fetchTrueNasJson(`${base}/api/v2.0/disk`, apiKey).catch(() => ({ ok: false, status: 0, data: null })),
+    fetchTrueNasJson(`${base}/api/v2.0/alert/list`, apiKey).catch(() => ({ ok: false, status: 0, data: null })),
+    fetchTrueNasJson(`${base}/api/v2.0/vm`, apiKey).catch(() => ({ ok: false, status: 0, data: null })),
+    fetchTrueNasJson(`${base}/api/v2.0/service`, apiKey).catch(() => ({ ok: false, status: 0, data: null })),
+    fetchTrueNasJson(`${base}/api/v2.0/app`, apiKey).catch(() => ({ ok: false, status: 0, data: null }))
+  ]);
+  let resolvedAppsRaw = Array.isArray(appRes.data) ? appRes.data : [];
+  if (!appRes.ok) {
+    const chartRes = await fetchTrueNasJson(`${base}/api/v2.0/chart/release`, apiKey).catch(() => ({
+      ok: false,
+      status: 0,
+      data: null
+    }));
+    if (Array.isArray(chartRes.data)) {
+      resolvedAppsRaw = chartRes.data;
+    }
+  }
+  const tempMap = {};
+  try {
+    const tempRes = await fetchTrueNasJson(`${base}/api/v2.0/disk/temperatures`, apiKey, {
+      method: "POST",
+      body: "{}",
+      timeoutMs: 3e3
+    });
+    if (tempRes.ok && tempRes.data && typeof tempRes.data === "object") {
+      for (const [k, v] of Object.entries(tempRes.data)) {
+        const num = Number(v);
+        if (Number.isFinite(num) && num > 0) tempMap[k] = num;
+      }
+    }
+  } catch {
+  }
+  return {
+    connected: true,
+    error: null,
+    data: buildTrueNasPollData({
+      sysInfo,
+      rawPools: Array.isArray(poolRes.data) ? poolRes.data : [],
+      rawDisks: Array.isArray(diskRes.data) ? diskRes.data : [],
+      rawAlerts: Array.isArray(alertRes.data) ? alertRes.data : [],
+      rawVms: Array.isArray(vmRes.data) ? vmRes.data : [],
+      rawServices: Array.isArray(serviceRes.data) ? serviceRes.data : [],
+      resolvedAppsRaw,
+      tempMap,
+      preferredPlatform
+    })
+  };
+}
 async function fetchTrueNasData(enabled, rawUrl, apiKey, preferredPlatform = "auto") {
   if (!enabled) {
     return { connected: false, data: null, error: null };
@@ -8308,197 +8753,44 @@ async function fetchTrueNasData(enabled, rawUrl, apiKey, preferredPlatform = "au
   }
   const base = normalizeTrueNasBaseUrl(rawUrl);
   try {
-    const sysRes = await fetchTrueNasJson(`${base}/api/v2.0/system/info`, apiKey);
-    if (!sysRes.ok) {
-      if (sysRes.status === 401) {
-        return {
-          connected: false,
-          data: null,
-          error: "TrueNAS / HexOS rejected the API Key (HTTP 401). Generate a valid key in TrueNAS Settings -> API Keys."
-        };
+    const wsData = await fetchTrueNasViaWebSocket(base, apiKey, preferredPlatform);
+    return { connected: true, data: wsData, error: null };
+  } catch (wsErr) {
+    if (wsErr instanceof TrueNasRpcAuthError) {
+      return {
+        connected: false,
+        data: null,
+        error: wsErr.message
+      };
+    }
+    const rawMsg = wsErr instanceof Error ? wsErr.message : String(wsErr);
+    if (/SSRF|blocked|scheme|Invalid URL|embedded credentials|hostname is missing/i.test(rawMsg)) {
+      return {
+        connected: false,
+        data: null,
+        error: formatTrueNasFetchError(wsErr, base)
+      };
+    }
+    try {
+      const restResult = await fetchTrueNasViaRest(base, apiKey, preferredPlatform);
+      if (restResult.connected) {
+        return restResult;
       }
-      if (sysRes.status === 403) {
-        return {
-          connected: false,
-          data: null,
-          error: "TrueNAS / HexOS denied access (HTTP 403). Check API key permissions."
-        };
-      }
-      if (sysRes.status === 404) {
-        return {
-          connected: false,
-          data: null,
-          error: "TrueNAS /api/v2.0/system/info returned HTTP 404. Use base URL without /api/v2.0."
-        };
+      if (restResult.error && /HTTP 401|HTTP 403/i.test(restResult.error)) {
+        return restResult;
       }
       return {
         connected: false,
         data: null,
-        error: `TrueNAS / HexOS API returned HTTP ${sysRes.status}.`
+        error: restResult.error || formatTrueNasFetchError(wsErr, base)
+      };
+    } catch (restErr) {
+      return {
+        connected: false,
+        data: null,
+        error: formatTrueNasFetchError(restErr, base)
       };
     }
-    const sysInfo = sysRes.data || {};
-    const [poolRes, diskRes, alertRes, vmRes, serviceRes, appRes] = await Promise.all([
-      fetchTrueNasJson(`${base}/api/v2.0/pool`, apiKey).catch(() => ({ ok: false, status: 0, data: null })),
-      fetchTrueNasJson(`${base}/api/v2.0/disk`, apiKey).catch(() => ({ ok: false, status: 0, data: null })),
-      fetchTrueNasJson(`${base}/api/v2.0/alert/list`, apiKey).catch(() => ({ ok: false, status: 0, data: null })),
-      fetchTrueNasJson(`${base}/api/v2.0/vm`, apiKey).catch(() => ({ ok: false, status: 0, data: null })),
-      fetchTrueNasJson(`${base}/api/v2.0/service`, apiKey).catch(() => ({ ok: false, status: 0, data: null })),
-      fetchTrueNasJson(`${base}/api/v2.0/app`, apiKey).catch(() => ({ ok: false, status: 0, data: null }))
-    ]);
-    let resolvedAppsRaw = Array.isArray(appRes.data) ? appRes.data : [];
-    if (!appRes.ok) {
-      const chartRes = await fetchTrueNasJson(`${base}/api/v2.0/chart/release`, apiKey).catch(() => ({
-        ok: false,
-        status: 0,
-        data: null
-      }));
-      if (Array.isArray(chartRes.data)) {
-        resolvedAppsRaw = chartRes.data;
-      }
-    }
-    let tempMap = {};
-    try {
-      const tempRes = await fetchTrueNasJson(`${base}/api/v2.0/disk/temperatures`, apiKey, {
-        method: "POST",
-        body: "{}",
-        timeoutMs: 3e3
-      });
-      if (tempRes.ok && tempRes.data && typeof tempRes.data === "object") {
-        for (const [k, v] of Object.entries(tempRes.data)) {
-          const num = Number(v);
-          if (Number.isFinite(num) && num > 0) tempMap[k] = num;
-        }
-      }
-    } catch {
-    }
-    const versionStr = String(sysInfo.version ?? "TrueNAS-SCALE");
-    const hostnameStr = String(sysInfo.hostname ?? "truenas");
-    const osHint = readHostReleaseHint();
-    const detectedPlatform = preferredPlatform === "hexos" || /hexos/i.test(versionStr) || /hexos/i.test(String(sysInfo.system_product ?? "")) || osHint.flavor === "hexos" ? "hexos" : "truenas";
-    const rawPools = Array.isArray(poolRes.data) ? poolRes.data : [];
-    const tasks = [];
-    const zfsPools = rawPools.filter((p) => Boolean(p && typeof p === "object")).map((p) => {
-      const name = String(p.name ?? "tank");
-      const statusUpper = String(p.status ?? "ONLINE").toUpperCase();
-      const health = statusUpper === "DEGRADED" ? "DEGRADED" : statusUpper === "FAULTED" || statusUpper === "OFFLINE" || statusUpper === "UNAVAIL" ? "FAULTED" : "ONLINE";
-      const props = p.properties && typeof p.properties === "object" ? p.properties : {};
-      const sizeBytes = Number(p.size ?? props.size?.parsed ?? 0) || 0;
-      const freeBytes = Number(p.free ?? props.free?.parsed ?? 0) || 0;
-      const allocatedRaw = p.allocated ?? props.allocated?.parsed;
-      const usedBytes = allocatedRaw !== void 0 && allocatedRaw !== null ? Number(allocatedRaw) || 0 : Math.max(0, sizeBytes - freeBytes);
-      const scan = p.scan && typeof p.scan === "object" ? p.scan : null;
-      if (scan && String(scan.state ?? "").toUpperCase() === "SCANNING") {
-        const pct = Number(scan.percentage ?? 0) || 0;
-        tasks.push({
-          id: `zfs-scan-${name}`,
-          name: `ZFS ${String(scan.function ?? "SCRUB")} (${name})`,
-          category: "parity",
-          status: "running",
-          progressPercent: Number(pct.toFixed(1)),
-          speedText: "Scanning pool",
-          etaText: "In progress",
-          schedule: "ZFS Pool Maintenance",
-          lastRun: "In progress"
-        });
-      }
-      return {
-        name,
-        health,
-        sizeBytes,
-        usedBytes: sizeBytes > 0 ? Math.min(sizeBytes, usedBytes) : usedBytes,
-        arcHitRatio: 0,
-        dedupRatio: 1
-      };
-    });
-    const rawDisks = Array.isArray(diskRes.data) ? diskRes.data : [];
-    const disks = rawDisks.filter((d) => Boolean(d && typeof d === "object")).map((d, idx) => {
-      const devName = String(d.name ?? d.devname ?? `disk${idx}`);
-      const diskType = String(d.type ?? "").toUpperCase();
-      const poolName = typeof d.pool === "string" && d.pool ? d.pool : "";
-      const tempFromMap = tempMap[devName] ?? tempMap[devName.replace(/^\/dev\//, "")];
-      const tempDirect = Number(d.temperature ?? 0);
-      const tempC = Number.isFinite(tempFromMap) && tempFromMap > 0 ? tempFromMap : Number.isFinite(tempDirect) && tempDirect > 0 ? tempDirect : 0;
-      return {
-        id: devName.replace(/[^a-zA-Z0-9_-]/g, "_"),
-        name: poolName ? `${devName} (${poolName})` : devName,
-        device: devName.startsWith("/dev/") ? devName : `/dev/${devName}`,
-        role: poolName ? "zfs" : diskType === "SSD" ? "cache" : "data",
-        model: String(d.model ?? d.description ?? (diskType || "ZFS Drive")).trim(),
-        sizeBytes: Number(d.size ?? 0) || 0,
-        usedBytes: 0,
-        tempC,
-        smartStatus: "PASSED",
-        spinState: "active",
-        readMBps: 0,
-        writeMBps: 0,
-        errors: 0
-      };
-    });
-    const rawAlerts = Array.isArray(alertRes.data) ? alertRes.data : [];
-    const alertsCount = rawAlerts.filter((a) => {
-      if (!a || typeof a !== "object") return false;
-      return !a.dismissed;
-    }).length;
-    const containers = resolvedAppsRaw.filter((a) => Boolean(a && typeof a === "object")).map((a) => {
-      const name = String(a.name ?? a.id ?? "app");
-      const stateRaw = String(a.state ?? a.status ?? "").toUpperCase();
-      const isRunning = stateRaw === "RUNNING" || stateRaw === "ACTIVE" || stateRaw === "DEPLOYING";
-      const metadata = a.metadata && typeof a.metadata === "object" ? a.metadata : {};
-      return {
-        id: `app-${String(a.id ?? name)}`,
-        name,
-        image: String(a.human_version ?? metadata.app_version ?? a.catalog ?? "TrueNAS App"),
-        state: isRunning ? "running" : "exited",
-        statusText: stateRaw || "unknown",
-        cpuPercent: 0,
-        memUsedMB: 0,
-        memLimitMB: 0,
-        ports: "-",
-        updateAvailable: Boolean(a.upgrade_available ?? a.update_available)
-      };
-    });
-    const rawVms = Array.isArray(vmRes.data) ? vmRes.data : [];
-    const vms = rawVms.filter((v) => Boolean(v && typeof v === "object")).map((v) => {
-      const st = v.status && typeof v.status === "object" ? v.status : {};
-      const stateStr = String(st.state ?? "STOPPED").toUpperCase();
-      return {
-        id: `vm-${String(v.id ?? v.name ?? "vm")}`,
-        name: String(v.name ?? "VM"),
-        state: stateStr === "RUNNING" ? "running" : "shutoff",
-        vcpus: Number(v.vcpus ?? 1) || 1,
-        memoryMB: Number(v.memory ?? 0) || 0,
-        cpuPercent: 0
-      };
-    });
-    const rawServices = Array.isArray(serviceRes.data) ? serviceRes.data : [];
-    const upsService = rawServices.find(
-      (s) => Boolean(s && typeof s === "object" && String(s.service ?? "").toLowerCase() === "ups")
-    );
-    const upsConnected = Boolean(upsService && String(upsService.state ?? "").toUpperCase() === "RUNNING");
-    return {
-      connected: true,
-      error: null,
-      data: {
-        platform: detectedPlatform,
-        hostname: hostnameStr,
-        version: versionStr,
-        alertsCount,
-        zfsPools,
-        disks,
-        containers,
-        vms,
-        tasks,
-        upsConnected,
-        upsStatus: "ONLINE"
-      }
-    };
-  } catch (err) {
-    return {
-      connected: false,
-      data: null,
-      error: formatTrueNasFetchError(err, base)
-    };
   }
 }
 function getByJsonPath(obj, dotPath) {
@@ -9839,6 +10131,9 @@ function readAppVersion() {
 var APP_VERSION = readAppVersion();
 function normalizeLoadedConfig(parsed) {
   if (!parsed) return structuredClone(DEFAULT_CONFIG);
+  const screensRaw = Array.isArray(parsed.screens) && parsed.screens.length > 0 ? parsed.screens : DEFAULT_CONFIG.screens;
+  const savedRaw = Array.isArray(parsed.savedScreens) ? parsed.savedScreens : DEFAULT_CONFIG.savedScreens;
+  const deployScreensRaw = Array.isArray(parsed.hardwareDeploy?.screens) && parsed.hardwareDeploy.screens.length > 0 ? parsed.hardwareDeploy.screens : DEFAULT_CONFIG.screens;
   return {
     ...DEFAULT_CONFIG,
     ...parsed,
@@ -9850,12 +10145,15 @@ function normalizeLoadedConfig(parsed) {
     },
     entityOverrides: parsed.entityOverrides || {},
     dockerIcons: parsed.dockerIcons || {},
-    screens: Array.isArray(parsed.screens) && parsed.screens.length > 0 ? parsed.screens : DEFAULT_CONFIG.screens,
-    savedScreens: Array.isArray(parsed.savedScreens) ? parsed.savedScreens : DEFAULT_CONFIG.savedScreens,
+    screens: screensRaw.map((s) => normalizeScreenWidgets(s)),
+    savedScreens: savedRaw.map((entry) => ({
+      ...entry,
+      screen: normalizeScreenWidgets(entry.screen)
+    })),
     hardwareDeploy: {
       ...DEFAULT_CONFIG.hardwareDeploy,
       ...parsed.hardwareDeploy || {},
-      screens: Array.isArray(parsed.hardwareDeploy?.screens) && parsed.hardwareDeploy.screens.length > 0 ? parsed.hardwareDeploy.screens : DEFAULT_CONFIG.screens
+      screens: deployScreensRaw.map((s) => normalizeScreenWidgets(s))
     },
     customImages: Array.isArray(parsed.customImages) ? parsed.customImages : []
   };
@@ -10624,17 +10922,7 @@ function createStudioApp(options) {
     }
     const baseUrl = normalizeTrueNasBaseUrl(parsed.data.truenasUrl);
     try {
-      await safeOutboundFetch(`${baseUrl}/api/v2.0/system/info`, {
-        headers: { Authorization: `Bearer ${tokenToUse}`, Accept: "application/json" },
-        timeoutMs: 4e3,
-        maxBytes: DEFAULT_UPSTREAM_MAX_BYTES
-      }).catch((err) => {
-        const rawMsg = err instanceof Error ? err.message : String(err);
-        if (/SSRF|blocked|scheme|Invalid URL|embedded credentials|hostname is missing/i.test(rawMsg)) {
-          throw err;
-        }
-        return null;
-      });
+      await assertSafeOutboundUrl(baseUrl);
       const tnRes = await fetchTrueNasData(
         true,
         baseUrl,
@@ -10645,7 +10933,7 @@ function createStudioApp(options) {
         res.json({
           ok: false,
           status: 502,
-          message: tnRes.error || "Unable to connect to TrueNAS / HexOS API v2.0."
+          message: tnRes.error || "Unable to connect to TrueNAS / HexOS WebSocket API (/api/current)."
         });
         return;
       }
